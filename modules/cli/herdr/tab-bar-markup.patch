@@ -1,0 +1,199 @@
+diff -ruN a/src/app/tab_bar_status.rs b/src/app/tab_bar_status.rs
+--- a/src/app/tab_bar_status.rs	2026-12-02 16:49:13
++++ b/src/app/tab_bar_status.rs	2026-12-02 16:49:27
+@@ -14,7 +14,8 @@
+ 
+ const DATETIME_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
+ const MAX_COMMAND_LINE_BYTES: usize = 4096;
+-const MAX_STATUS_TEXT_CHARS: usize = 80;
++// Raised from 80: `#[...]` style markup counts toward this cap but is not drawn.
++const MAX_STATUS_TEXT_CHARS: usize = 256;
+ 
+ pub(super) struct TabBarDatetimeRuntime {
+     segment_index: usize,
+diff -ruN a/src/client/shell/endpoint_sidebar.rs b/src/client/shell/endpoint_sidebar.rs
+--- a/src/client/shell/endpoint_sidebar.rs	2026-12-02 17:23:22
++++ b/src/client/shell/endpoint_sidebar.rs	2026-12-02 17:24:32
+@@ -577,6 +577,7 @@
+         "«",
+         Style::default().fg(palette.overlay0),
+     );
++    super::render::put_program_label(buffer, area, palette);
+ }
+ 
+ fn active_endpoint_label<'a>(state: &'a ShellRenderState<'_>) -> &'a str {
+diff -ruN a/src/client/shell/render.rs b/src/client/shell/render.rs
+--- a/src/client/shell/render.rs	2026-12-02 17:24:14
++++ b/src/client/shell/render.rs	2026-12-02 17:24:32
+@@ -372,6 +372,28 @@
+     buffer.set_stringn(x, y, text, width as usize, style);
+ }
+ 
++/// Program label drawn in the bottom-left corner of the expanded sidebar, where
++/// tmux shows its session label.
++const PROGRAM_LABEL: &str = "herdr";
++
++pub(super) fn put_program_label(buffer: &mut Buffer, sidebar: Rect, palette: &Palette) {
++    let width = display_width(PROGRAM_LABEL);
++    // Keep clear of the collapse toggle at the right end of the same row.
++    if sidebar.height == 0 || sidebar.width < width.saturating_add(5) {
++        return;
++    }
++    put_text(
++        buffer,
++        sidebar.x.saturating_add(1),
++        sidebar.bottom().saturating_sub(1),
++        width,
++        PROGRAM_LABEL,
++        Style::default()
++            .fg(palette.text)
++            .add_modifier(Modifier::BOLD),
++    );
++}
++
+ pub(super) fn display_width(text: &str) -> u16 {
+     UnicodeWidthStr::width(text).min(u16::MAX as usize) as u16
+ }
+diff -ruN a/src/client/shell/sidebar.rs b/src/client/shell/sidebar.rs
+--- a/src/client/shell/sidebar.rs	2026-12-02 17:23:22
++++ b/src/client/shell/sidebar.rs	2026-12-02 17:24:32
+@@ -453,6 +453,7 @@
+         "«",
+         Style::default().fg(palette.overlay0),
+     );
++    super::put_program_label(buffer, area, palette);
+ }
+ 
+ pub(crate) fn workspace_entries(
+diff -ruN a/src/client/shell/tabs.rs b/src/client/shell/tabs.rs
+--- a/src/client/shell/tabs.rs	2026-12-02 16:49:12
++++ b/src/client/shell/tabs.rs	2026-12-02 17:24:32
+@@ -223,9 +223,87 @@
+     render_tab_bar_status(buffer, area, snapshot, palette);
+ }
+ 
++
++/// One run of status text and the style selected by tmux-style `#[...]`
++/// markup: `fg=#rrggbb`, `fg=default`, `bold`/`nobold`, `dim`/`nodim` and
++/// `default`. Unknown attributes are dropped without being drawn.
++struct StatusSpan<'a> {
++    text: &'a str,
++    fg: Option<ratatui::style::Color>,
++    bold: bool,
++    dim: bool,
++}
++
++fn parse_status_hex(hex: &str) -> Option<ratatui::style::Color> {
++    if hex.len() != 6 || !hex.is_ascii() {
++        return None;
++    }
++    let channel = |index: usize| u8::from_str_radix(&hex[index..index + 2], 16).ok();
++    Some(ratatui::style::Color::Rgb(
++        channel(0)?,
++        channel(2)?,
++        channel(4)?,
++    ))
++}
++
++fn status_spans(text: &str) -> Vec<StatusSpan<'_>> {
++    let mut spans = Vec::new();
++    let (mut fg, mut bold, mut dim) = (None, false, false);
++    let mut rest = text;
++    while let Some(start) = rest.find("#[") {
++        let Some(len) = rest[start..].find(']') else {
++            break;
++        };
++        if start > 0 {
++            spans.push(StatusSpan {
++                text: &rest[..start],
++                fg,
++                bold,
++                dim,
++            });
++        }
++        for attribute in rest[start + 2..start + len].split([',', ' ']) {
++            match attribute {
++                "default" | "none" => (fg, bold, dim) = (None, false, false),
++                "fg=default" => fg = None,
++                "bold" => bold = true,
++                "nobold" => bold = false,
++                "dim" => dim = true,
++                "nodim" => dim = false,
++                other => {
++                    if let Some(color) = other.strip_prefix("fg=#").and_then(parse_status_hex) {
++                        fg = Some(color);
++                    }
++                }
++            }
++        }
++        rest = &rest[start + len + 1..];
++    }
++    if !rest.is_empty() {
++        spans.push(StatusSpan {
++            text: rest,
++            fg,
++            bold,
++            dim,
++        });
++    }
++    spans
++}
++
++fn status_segment_width(segment: &crate::protocol::ClientShellTabStatusSegment) -> u16 {
++    if segment.accent {
++        return display_width(&segment.text);
++    }
++    status_spans(&segment.text)
++        .iter()
++        .fold(0u16, |width, span| {
++            width.saturating_add(display_width(span.text))
++        })
++}
++
+ pub(crate) fn tab_bar_status_width(snapshot: &ClientShellSnapshot) -> u16 {
+     let content = snapshot.tab_bar_right.iter().fold(0u16, |width, segment| {
+-        width.saturating_add(display_width(&segment.text))
++        width.saturating_add(status_segment_width(segment))
+     });
+     let separators = snapshot.tab_bar_right.len().saturating_sub(1);
+     content.saturating_add(
+@@ -277,17 +355,30 @@
+             );
+             x = x.saturating_add(separator_width);
+         }
+-        let width = display_width(&segment.text);
+-        let style = if segment.accent {
+-            Style::default()
++        if segment.accent {
++            let width = display_width(&segment.text);
++            let style = Style::default()
+                 .fg(panel_contrast_fg(palette))
+                 .bg(palette.accent)
+-                .add_modifier(Modifier::BOLD)
+-        } else {
+-            Style::default().fg(palette.overlay1).bg(palette.panel_bg)
+-        };
+-        put_text(buffer, x, area.y, width, &segment.text, style);
+-        x = x.saturating_add(width);
++                .add_modifier(Modifier::BOLD);
++            put_text(buffer, x, area.y, width, &segment.text, style);
++            x = x.saturating_add(width);
++            continue;
++        }
++        for span in status_spans(&segment.text) {
++            let mut style = Style::default()
++                .fg(span.fg.unwrap_or(palette.overlay1))
++                .bg(palette.panel_bg);
++            if span.bold {
++                style = style.add_modifier(Modifier::BOLD);
++            }
++            if span.dim {
++                style = style.add_modifier(Modifier::DIM);
++            }
++            let width = display_width(span.text);
++            put_text(buffer, x, area.y, width, span.text, style);
++            x = x.saturating_add(width);
++        }
+     }
+ }
+ 

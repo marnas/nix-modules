@@ -72,6 +72,7 @@
         bat = ./modules/cli/bat.nix;
         eza = ./modules/cli/eza.nix;
         fish = ./modules/cli/fish.nix;
+        herdr = ./modules/cli/herdr.nix; # needs overlays.additions (claude-tasks)
         starship = ./modules/cli/starship.nix;
         tmux = ./modules/cli/tmux.nix; # needs overlays.additions (tmux plugins)
         zsh = ./modules/cli/zsh.nix;
@@ -81,6 +82,7 @@
             bat
             eza
             fish
+            herdr
             starship
             tmux
             zsh

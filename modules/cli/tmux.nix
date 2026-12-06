@@ -14,6 +14,17 @@ let
     "man"
   ];
   tuiAppsRegex = builtins.concatStringsSep "|" tuiApps;
+
+  # Pieces of automatic-rename-format (see extraConfig). Each is evaluated for
+  # one pane: the active one, or every pane in turn inside a #{P:...} loop.
+  isClaude = "#{m/r:^\\.?claude(-wrapped)?$,#{pane_current_command}}";
+  # Claude's session title arrives as the pane title behind a status glyph.
+  claudeTitle = "#{s/^[^ ]+ //:pane_title}";
+  # Non-empty when any pane of the window runs Claude.
+  anyClaude = "#{P:#{?${isClaude},1,}}";
+  # Title of the first Claude pane: the loop joins every match, the
+  # substitution cuts at the first separator.
+  firstClaudeTitle = "#{s/@@@.*//:#{P:#{?${isClaude},${claudeTitle}@@@,}}}";
 in
 {
   # One git worktree + one tmux window per task: `workmux add <branch>` (or
@@ -153,16 +164,17 @@ in
 
       set-option -ga terminal-overrides ",${terminal}:Tc"
 
-      # Window names: the command for the TUIs above, Claude's own session
-      # title for a Claude pane (several sessions in one folder stay apart;
-      # the title arrives as the pane title, minus its leading status glyph),
-      # the cwd basename (e.g. ".dotfiles") otherwise. allow-rename off keeps
+      # Window names: Claude's own session title when any pane of the window
+      # runs Claude (the active pane's if it is one, else the first Claude
+      # pane's, so the name holds while a shell pane next to it is active;
+      # several sessions in one folder stay apart), otherwise the command for
+      # the TUIs above, else the cwd basename (e.g. ".dotfiles"). allow-rename off keeps
       # programs from freezing the name with a rename escape. Windows made by
       # workmux carry an explicit name (the branch), which turns this off.
       # While the dashboard pane (Alt+w below) is the active one, the name
       # stays as it is.
       set -g allow-rename off
-      set -g automatic-rename-format '#{?@workmux_dashboard,#{window_name},#{?#{m/r:^(${tuiAppsRegex})$,#{pane_current_command}},#{pane_current_command},#{?#{m/r:^\.?claude(-wrapped)?$,#{pane_current_command}},#{=/24/…:#{s/^[^ ]+ //:pane_title}},#{b:pane_current_path}}}}'
+      set -g automatic-rename-format '#{?@workmux_dashboard,#{window_name},#{?${isClaude},#{=/24/…:${claudeTitle}},#{?#{!=:${anyClaude},},#{=/24/…:${firstClaudeTitle}},#{?#{m/r:^(${tuiAppsRegex})$,#{pane_current_command}},#{pane_current_command},#{b:pane_current_path}}}}}'
 
       # Pane borders: nord palette, heavy lines, bold red active border.
       set -g pane-border-style 'fg=#4C566A'

@@ -68,14 +68,26 @@ diff -ruN a/src/client/shell/sidebar.rs b/src/client/shell/sidebar.rs
 diff -ruN a/src/client/shell/tabs.rs b/src/client/shell/tabs.rs
 --- a/src/client/shell/tabs.rs	2026-12-02 16:49:12
 +++ b/src/client/shell/tabs.rs	2026-12-02 17:24:32
-@@ -223,9 +223,87 @@
+@@ -103,7 +103,9 @@
+         let style = if tab.focused {
+             let base = Style::default()
+                 .fg(panel_contrast_fg(palette))
+-                .bg(palette.accent);
++                // minimal-tmux-status's active-window blue; the theme accent
++                // stays free for the active pane border.
++                .bg(ratatui::style::Color::Rgb(0x69, 0x8D, 0xDA));
+             if tab.custom_label {
+                 base.add_modifier(Modifier::BOLD)
+             } else {
+@@ -223,9 +225,88 @@
      render_tab_bar_status(buffer, area, snapshot, palette);
  }
  
 +
 +/// One run of status text and the style selected by tmux-style `#[...]`
-+/// markup: `fg=#rrggbb`, `fg=default`, `bold`/`nobold`, `dim`/`nodim` and
-+/// `default`. Unknown attributes are dropped without being drawn.
++/// markup: `fg=#rrggbb`, `fg=default` (the terminal's foreground),
++/// `bold`/`nobold`, `dim`/`nodim` and `default` (back to the bar's own
++/// style). Unknown attributes are dropped without being drawn.
 +struct StatusSpan<'a> {
 +    text: &'a str,
 +    fg: Option<ratatui::style::Color>,
@@ -114,7 +126,7 @@ diff -ruN a/src/client/shell/tabs.rs b/src/client/shell/tabs.rs
 +        for attribute in rest[start + 2..start + len].split([',', ' ']) {
 +            match attribute {
 +                "default" | "none" => (fg, bold, dim) = (None, false, false),
-+                "fg=default" => fg = None,
++                "fg=default" => fg = Some(ratatui::style::Color::Reset),
 +                "bold" => bold = true,
 +                "nobold" => bold = false,
 +                "dim" => dim = true,

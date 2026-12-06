@@ -21,7 +21,7 @@
     hyprland.url = "git+https://github.com/hyprwm/Hyprland?submodules=1";
 
     split-monitor-workspaces = {
-      url = "github:zjeffer/split-monitor-workspaces?ref=refs/tags/v0.56.2";
+      url = "github:zjeffer/split-monitor-workspaces";
       inputs.hyprland.follows = "hyprland";
     };
 
@@ -32,6 +32,13 @@
 
     arkenfox-nixos = {
       url = "github:dwarfmaster/arkenfox-nixos";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    # Git worktree + tmux window per task (see modules/cli/tmux.nix). Not in
+    # nixpkgs; exposed as pkgs.workmux by overlays.additions.
+    workmux = {
+      url = "github:raine/workmux";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -72,9 +79,11 @@
         bat = ./modules/cli/bat.nix;
         eza = ./modules/cli/eza.nix;
         fish = ./modules/cli/fish.nix;
-        herdr = ./modules/cli/herdr; # needs overlays.additions (claude-tasks, claude-usage)
+        # Unused for now (tmux + workmux instead); uncomment here and in `cli`
+        # below to bring it back.
+        # herdr = ./modules/cli/herdr; # needs overlays.additions (claude-tasks, claude-usage)
         starship = ./modules/cli/starship.nix;
-        tmux = ./modules/cli/tmux.nix; # needs overlays.additions (tmux plugins)
+        tmux = ./modules/cli/tmux.nix; # needs overlays.additions (tmux plugins, workmux)
         zsh = ./modules/cli/zsh.nix;
         # All cli modules in one import.
         cli = {
@@ -82,7 +91,7 @@
             bat
             eza
             fish
-            herdr
+            # herdr
             starship
             tmux
             zsh

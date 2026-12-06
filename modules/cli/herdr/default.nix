@@ -11,6 +11,18 @@ let
     ];
     text = builtins.readFile ./slots.sh;
   };
+
+  # Ctrl+h/j/k/l as vim-tmux-navigator does in tmux.nix: move pane focus,
+  # unless the pane runs Vim, which then gets the key for its own splits.
+  navigate = pkgs.writeShellScript "herdr-navigate" ''
+    herdr="''${HERDR_BIN_PATH:-herdr}"
+    pane="$HERDR_ACTIVE_PANE_ID"
+    if "$herdr" pane process-info --pane "$pane" \
+      | ${lib.getExe pkgs.jq} -e '[.result.process_info.foreground_processes[] | .name, ((.argv[0] // "") | split("/") | last // "")] | any(test("^\\.?g?(view|n?vim?x?)(diff)?(-wrapped)?$"))' >/dev/null; then
+      exec "$herdr" pane send-keys "$pane" "ctrl+$2"
+    fi
+    exec "$herdr" pane focus --pane "$pane" --direction "$1"
+  '';
 in
 {
   # Agent multiplexer (tmux-style server + sidebar with per-agent state and
@@ -22,41 +34,42 @@ in
     # left-hand slot. The patch makes status entries honour tmux-style
     # `#[fg=#rrggbb]`, `#[bold]` and `#[dim]` markup (which claude-usage
     # already emits for tmux) and draws a "herdr" label in the sidebar's
-    # bottom-left corner, where tmux shows its session label. It
-    # costs a source build (Rust + Zig) on every herdr bump; drop it once
-    # upstream grows styled status entries.
-    package = pkgs.herdr.overrideAttrs (old: {
-      patches = (old.patches or [ ]) ++ [ ./tab-bar-markup.patch ];
-    });
+    # bottom-left corner, where tmux shows its session label. It also paints
+    # the focused tab in minimal-tmux-status's blue (#698DDA): herdr has a
+    # single accent for the focused tab and the active pane border, tmux uses
+    # two colours. It costs a source build (Rust + Zig) on every herdr bump;
+    # drop it once upstream grows styled status entries.
+    #
+    # Commented out while herdr is unused (the module is not imported, see
+    # flake.nix). Without it the `#[...]` markup in tab_bar_right below is
+    # drawn literally.
+    # package = pkgs.herdr.overrideAttrs (old: {
+    #   patches = (old.patches or [ ]) ++ [ ./tab-bar-markup.patch ];
+    # });
     settings = {
       # config.toml is a read-only store link, so the first-run setup could
       # not save its answers anyway.
       onboarding = false;
 
-      # Match the tmux look. tmux's status line and panes use the terminal's
-      # own colours, so start from the "terminal" theme (host ANSI palette and
-      # background) rather than nord, whose surfaces are blue-grey. The accent
-      # (active tab, active borders) is minimal-tmux-status's active-window
-      # blue; the greys replace ANSI bright-black, which is too light for row
-      # backgrounds and separators.
+      # Match the tmux look. nord's overlay0 (#4C566A) is tmux.nix's
+      # pane-border-style already; the accent is its pane-active-border-style
+      # (the focused tab gets its own colour from the patch above). tmux's
+      # status line has no background of its own, so the bar and the inactive
+      # tabs fall back to the terminal's.
       theme = {
-        name = "terminal";
+        name = "nord";
         custom = {
-          accent = "#698DDA";
-          active_row_bg = "#2a2a2a";
-          surface1 = "#3a3a3a";
-          surface_dim = "#3a3a3a";
-          overlay0 = "#6b6b6b";
+          accent = "#BF616A";
+          panel_bg = "reset";
+          surface0 = "reset";
         };
       };
 
       keys = {
         prefix = "ctrl+b";
 
-        focus_pane_left = "ctrl+h";
-        focus_pane_down = "ctrl+j";
-        focus_pane_up = "ctrl+k";
-        focus_pane_right = "ctrl+l";
+        # Pane focus is on Ctrl+h/j/k/l through the Vim-aware commands below;
+        # herdr's own focus_pane_* keep their prefix+h/j/k/l defaults.
 
         # One workspace per repo/worktree, so the number row picks the
         # workspace (what tmux windows were used for, see the Alt+N commands
@@ -112,13 +125,26 @@ in
           type = "shell";
           command = "${slots}/bin/herdr-slots go ${toString n}";
           description = "workspace ${toString n} (create if missing)";
-        }) (lib.range 0 9);
+        }) (lib.range 0 9)
+        ++
+          lib.mapAttrsToList
+            (key: direction: {
+              key = "ctrl+${key}";
+              type = "shell";
+              command = "${navigate} ${direction} ${key}";
+              description = "focus pane ${direction} (Vim-aware)";
+            })
+            {
+              h = "left";
+              j = "down";
+              k = "up";
+              l = "right";
+            };
       };
 
       worktrees.directory = "~/workspace/.worktrees";
 
       ui = {
-        accent = "#698DDA";
         # tmux-style: status row at the bottom, plain splitters between panes
         # with no outer frame and no gaps.
         tab_bar_position = "bottom";
@@ -132,6 +158,8 @@ in
         # In-app toasts only: desktop notifications already come from the
         # agents' own hooks.
         toast.delivery = "herdr";
+        # No "copied to clipboard" popup on every mouse selection.
+        toast.clipboard.enabled = false;
         # Claude usage (5h block % + reset, weekly caps) and host, styled as in
         # the tmux status line (yellow base, severity colours and dimmed
         # countdowns from claude-usage's own markup, bold host). The markup
@@ -147,7 +175,7 @@ in
             type = "command";
             # Doubles as the periodic workspace-number sync (see slots.sh):
             # status commands are the only scheduler herdr offers.
-            command = ''${slots}/bin/herdr-slots sync; printf '#[fg=#D8DEE9,bold]%s' "$(hostname -s)"'';
+            command = ''${slots}/bin/herdr-slots sync; printf '#[fg=default,bold]%s' "$(hostname -s)"'';
             interval_seconds = 10;
             timeout_seconds = 5;
           }

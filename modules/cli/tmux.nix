@@ -16,6 +16,33 @@ let
   tuiAppsRegex = builtins.concatStringsSep "|" tuiApps;
 in
 {
+  # One git worktree + one tmux window per task: `workmux add <branch>` (or
+  # `-A` to name the branch from the prompt), `workmux merge` to land it and
+  # clean up. The agent's hooks (wired where the agent is configured) report
+  # its state, shown next to the window name.
+  home.packages = [ pkgs.workmux ];
+  xdg.configFile."workmux/config.yaml".source = (pkgs.formats.yaml { }).generate "workmux.yaml" {
+    # Also answers the first-run prompt, which could not save its answer to
+    # this read-only file.
+    nerdfont = true;
+    auto_update_check = false;
+    agent = "claude";
+    worktree_dir = "~/workspace/.worktrees/{project}";
+    panes = [
+      {
+        command = "<agent>";
+        focus = true;
+      }
+    ];
+    # The window format is set with the status bar plugin below.
+    status_format = false;
+    status_icons = {
+      working = "…";
+      waiting = "?";
+      done = "✓";
+    };
+  };
+
   programs.tmux = {
     enable = true;
     mouse = true;
@@ -36,32 +63,44 @@ in
       }
       tmuxPlugins.better-mouse-mode
       tmuxPlugins.vim-tmux-navigator
-      # Nord color scheme (matches the agent-indicator demo aesthetic).
       tmuxPlugins.nord
-      {
-        plugin = tmux-agent-indicator;
-        extraConfig = ''
-          # No full-width status-bar flash on transitions; the pane border +
-          # animated indicator is signal enough.
-          set -g @agent-indicator-notification-enabled off
-          # Spinner on the @agent_indicator token while an agent is running.
-          set -g @agent-indicator-animation-enabled on
-
-          # Status format MUST be set here, before agent-indicator loads, so its
-          # token-substitution pass rewrites #{agent_*} into the script calls.
-          # If set inside minimal-tmux-status's extraConfig it lands too late.
-          # The #(...) usage widget (Claude 5h-block % + reset, per-model weekly
-          # caps; shared across all panes) is left untouched by that pass and
-          # evaluated by tmux itself on each status redraw — see pkgs/claude-usage.
-          set -g @minimal-tmux-status-right '#{agent_session_dots} #{agent_indicator} #[fg=#EBCB8B]#(${pkgs.claude-usage}/bin/claude-usage)#[default] #[bold]#h  '
-        '';
-      }
-      # Minimal status bar that consumes @agent_indicator / @agent_session_dots.
-      # Loaded after agent-indicator so token substitution has already happened.
       {
         plugin = tmuxPlugins.minimal-tmux-status;
         extraConfig = ''
           set -g @minimal-tmux-justify 'left'
+
+          # Claude usage widget (5h-block % + reset, per-model weekly caps;
+          # shared across all panes), evaluated by tmux on each status redraw —
+          # see pkgs/claude-usage.
+          set -g @minimal-tmux-status-right '#[fg=#EBCB8B]#(${pkgs.claude-usage}/bin/claude-usage)#[default] #[bold]#h  '
+
+          # The plugin's default window format plus the agent state workmux
+          # keeps in @workmux_status (set by the agent's hooks). workmux would
+          # inject this itself, per session, but status_format is off below so
+          # the format lives here.
+          set -g @minimal-tmux-window-status-format ' #I:#{?#{m:ssh*,#{pane_current_command}},#(ps -t #{pane_tty} -o args= | grep "^ssh " | sed "s/.* //"),#W}#{?@workmux_status, #{@workmux_status},} '
+        '';
+      }
+      # Sessions, windows (with their names), layouts and working directories
+      # survive a tmux or machine restart: prefix+Ctrl+s saves and
+      # prefix+Ctrl+r restores by hand, continuum below does both unattended.
+      {
+        plugin = tmuxPlugins.resurrect;
+        extraConfig = ''
+          # A pane that ran Claude comes back with the most recent
+          # conversation of its directory. Exact for one agent per worktree;
+          # several sessions in one directory all resume the latest one. The
+          # pattern stops at "claude" so claude-tasks and the like are left out.
+          set -g @resurrect-processes '"~/bin/claude( |$)->claude --continue"'
+        '';
+      }
+      # Must stay last: it saves from a hook appended to status-right, which a
+      # plugin loaded later (the status bar above) would overwrite.
+      {
+        plugin = tmuxPlugins.continuum;
+        extraConfig = ''
+          set -g @continuum-restore 'on'
+          set -g @continuum-save-interval '5'
         '';
       }
     ];
@@ -95,11 +134,16 @@ in
 
       set-option -ga terminal-overrides ",${terminal}:Tc"
 
-      # Window names reflect the active pane's cwd basename (e.g. ".dotfiles")
-      # instead of the current command. allow-rename off blocks OSC 0/2 escapes
-      # so TUIs like Claude can't freeze the name by setting a title.
+      # Window names: the command for the TUIs above, Claude's own session
+      # title for a Claude pane (several sessions in one folder stay apart;
+      # the title arrives as the pane title, minus its leading status glyph),
+      # the cwd basename (e.g. ".dotfiles") otherwise. allow-rename off keeps
+      # programs from freezing the name with a rename escape. Windows made by
+      # workmux carry an explicit name (the branch), which turns this off.
+      # While the dashboard pane (Alt+w below) is the active one, the name
+      # stays as it is.
       set -g allow-rename off
-      set -g automatic-rename-format '#{?#{m/r:^(${tuiAppsRegex})$,#{pane_current_command}},#{pane_current_command},#{b:pane_current_path}}'
+      set -g automatic-rename-format '#{?@workmux_dashboard,#{window_name},#{?#{m/r:^(${tuiAppsRegex})$,#{pane_current_command}},#{pane_current_command},#{?#{m/r:^\.?claude(-wrapped)?$,#{pane_current_command}},#{=/24/…:#{s/^[^ ]+ //:pane_title}},#{b:pane_current_path}}}}'
 
       # Pane borders: nord palette, heavy lines, bold red active border.
       set -g pane-border-style 'fg=#4C566A'
@@ -128,6 +172,19 @@ in
       # prefix+T: Claude Code task list in a right side pane — every task, not
       # the five-row Ctrl+T view. Follows the most recently active session.
       bind T split-window -h -l 45 "${pkgs.claude-tasks}/bin/claude-tasks --follow"
+
+      # Popups on the terminal's own background, as the panes are (tmux's
+      # popup-style paints them grey), with the inactive pane border colour.
+      set -g popup-style 'default'
+      set -g popup-border-style 'fg=#4C566A'
+      set -g popup-border-lines rounded
+
+      # Alt+w (no prefix, next to tilish's Alt keys) toggles the workmux
+      # dashboard: every agent across windows (state, worktree, session
+      # title); Enter jumps to it, q or Alt+w closes. A modal floating pane
+      # rather than a popup, because a popup takes every key and could not be
+      # closed with the key that opened it. The pane option marks it.
+      bind -n M-w if -F '#{@workmux_dashboard}' 'kill-pane' 'new-pane -O -x90% -y90% -X5% -Y5% -s bg=default -S fg=#4C566A -R fg=#4C566A "${pkgs.workmux}/bin/workmux dashboard" ; set -p @workmux_dashboard 1'
 
       # new shortcut to clean terminal
       bind -n C-p send-keys C-l

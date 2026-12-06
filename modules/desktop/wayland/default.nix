@@ -110,10 +110,10 @@ in
       wayland
       wayland-protocols
       wayland-utils
-      stable.waypipe # 2026-08: unstable waypipe 0.11.0 fails to build against ffmpeg 9 (Vulkan hwcontext API removed); drop `stable.` once fixed
+      waypipe
       wl-clipboard
       wl-mirror
-      stable.wf-recorder # 2026-08: unstable wf-recorder 0.6.0 fails to build against ffmpeg 8 (AVCodec.sample_fmts removed); drop `stable.` once fixed
+      wf-recorder
       wlroots
       xwayland
       ydotool

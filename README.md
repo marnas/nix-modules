@@ -7,7 +7,7 @@ My neovim setup lives in its own flake: [nvim-flake](https://github.com/marnas/n
 ## What's here
 
 - **`homeManagerModules`**
-  - `cli` — fish, tmux (tilish + workmux + usage widget), starship, bat, eza, yazi, zsh
+  - `cli` — fish, tmux (tilish + workmux + agent-indicator + usage widget), starship, bat, eza, yazi, zsh
   - `wayland` — Hyprland (split-monitor-workspaces), waybar, tofi, swaync, swayidle
   - `firefox` — [arkenfox](https://github.com/arkenfox/user.js)-hardened profile with telemetry off, privacy extensions preinstalled
   - `vlc` — no first-run privacy prompt, network metadata lookups off, 3s arrow-key seeks

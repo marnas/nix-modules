@@ -64,15 +64,34 @@ in
       tmuxPlugins.better-mouse-mode
       tmuxPlugins.vim-tmux-navigator
       tmuxPlugins.nord
+      # Status-right agent widgets: one dot per tmux session (yellow when an
+      # agent there needs attention) and, for the current window, the agent
+      # icon with a spinner while it runs. workmux (below) covers the
+      # per-window state next to the window name; this is the cross-session
+      # view. Fed by the agent's hooks calling the plugin's agent-state.sh.
+      {
+        plugin = tmux-agent-indicator;
+        extraConfig = ''
+          # No full-width status-bar flash on transitions; the pane border +
+          # animated indicator is signal enough.
+          set -g @agent-indicator-notification-enabled off
+          # Spinner on the @agent_indicator token while an agent is running.
+          set -g @agent-indicator-animation-enabled on
+
+          # Status format MUST be set here, before agent-indicator loads, so its
+          # token-substitution pass rewrites #{agent_*} into the script calls.
+          # If set inside minimal-tmux-status's extraConfig it lands too late.
+          # The #(...) usage widget (Claude 5h-block % + reset, per-model weekly
+          # caps; shared across all panes) is left untouched by that pass and
+          # evaluated by tmux itself on each status redraw — see pkgs/claude-usage.
+          set -g @minimal-tmux-status-right '#{agent_session_dots} #{agent_indicator} #[fg=#EBCB8B]#(${pkgs.claude-usage}/bin/claude-usage)#[default] #[bold]#h  '
+        '';
+      }
+      # Loaded after agent-indicator so token substitution has already happened.
       {
         plugin = tmuxPlugins.minimal-tmux-status;
         extraConfig = ''
           set -g @minimal-tmux-justify 'left'
-
-          # Claude usage widget (5h-block % + reset, per-model weekly caps;
-          # shared across all panes), evaluated by tmux on each status redraw —
-          # see pkgs/claude-usage.
-          set -g @minimal-tmux-status-right '#[fg=#EBCB8B]#(${pkgs.claude-usage}/bin/claude-usage)#[default] #[bold]#h  '
 
           # The plugin's default window format plus the agent state workmux
           # keeps in @workmux_status (set by the agent's hooks). workmux would

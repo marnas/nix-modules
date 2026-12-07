@@ -1,4 +1,9 @@
-{ pkgs, ... }:
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}:
 let
   terminal = if pkgs.stdenv.hostPlatform.isDarwin then "xterm-256color" else "alacritty";
   # System-clipboard copy command for copy-mode yanks (absolute path so it
@@ -25,6 +30,79 @@ let
   # Title of the first Claude pane: the loop joins every match, the
   # substitution cuts at the first separator.
   firstClaudeTitle = "#{s/@@@.*//:#{P:#{?${isClaude},${claudeTitle}@@@,}}}";
+
+  # Run at the end of the config. Restores once per server (a config reload
+  # runs it again, hence the flag), and only into a server that started
+  # within the last minute, once a client is attached and the server still
+  # holds nothing but that client's own first pane (the state tmux-resurrect
+  # treats as "from scratch": it replaces that pane instead of adding next
+  # to it). A server nobody attaches to within ten seconds is left alone.
+  resurrectRestoreOnce = pkgs.writeShellScript "tmux-restore-on-first-attach" ''
+    tmux=${lib.getExe config.programs.tmux.package}
+    [ -z "$("$tmux" show-options -gqv @restore-attempted)" ] || exit 0
+    "$tmux" set-option -g @restore-attempted 1
+    start="$("$tmux" display-message -p '#{start_time}')"
+    now="$(${pkgs.coreutils}/bin/date +%s)"
+    [ "$((now - start))" -le 60 ] || exit 0
+    tries=0
+    until [ -n "$("$tmux" list-clients 2>/dev/null)" ]; do
+      tries=$((tries + 1))
+      [ "$tries" -le 50 ] || exit 0
+      ${pkgs.coreutils}/bin/sleep 0.2
+    done
+    panes="$("$tmux" list-panes -a | ${pkgs.coreutils}/bin/wc -l)"
+    [ "$panes" -eq 1 ] || exit 0
+    restore="$("$tmux" show-options -gqv @resurrect-restore-script-path)"
+    if [ -x "$restore" ]; then
+      exec "$restore"
+    fi
+  '';
+
+  # tmux-resurrect post-save-layout hook, called with the state file it just
+  # wrote. Field 11 of a "pane" line is ":<full command>"; for a pane running
+  # Claude whose @claude_session_id is set it becomes
+  # ":claude-resume <id>[ --permission-mode <mode>]", so the restore resumes
+  # that exact conversation rather than the latest one in the directory. The
+  # permission mode is the only launch flag carried over: the others (an
+  # initial prompt above all) must not be replayed.
+  resurrectClaudeSessions = pkgs.writeShellScript "tmux-resurrect-claude-sessions" ''
+    file="$1"
+    [ -f "$file" ] || exit 0
+    tmp="$(${pkgs.coreutils}/bin/mktemp)" || exit 0
+    if ${pkgs.gawk}/bin/awk -F'\t' -v OFS='\t' -v tmux=${lib.getExe config.programs.tmux.package} '
+      $1 == "pane" && $11 ~ /\/bin\/claude( |$)/ {
+        target = $2 ":" $3 "." $6
+        # The target goes through a shell: skip a session name that could
+        # be read as anything but a name.
+        if (target ~ /^[-A-Za-z0-9_.:@+ ]+$/) {
+          cmd = tmux " show-options -pqv -t \"" target "\" @claude_session_id 2>/dev/null"
+          id = ""
+          cmd | getline id
+          close(cmd)
+          if (id ~ /^[0-9a-f-]+$/) {
+            mode = ""
+            if (match($11, /--permission-mode[ =][A-Za-z]+/)) {
+              mode = " " substr($11, RSTART, RLENGTH)
+              sub(/=/, " ", mode)
+            }
+            $11 = ":claude-resume " id mode
+          }
+        }
+      }
+      { print }
+    ' "$file" > "$tmp"; then
+      ${pkgs.coreutils}/bin/cat "$tmp" > "$file"
+    fi
+    ${pkgs.coreutils}/bin/rm -f "$tmp"
+  '';
+
+  # Status bar pieces shared by the label and the window list. Styles inside
+  # a #{?...} branch are space-separated: a comma would end the branch.
+  inLoop = "#{==:#{session_name},loop}";
+  accent = "#{?${inLoop},#[bg=#EBCB8B fg=#000000],#[bg=#698DDA fg=#000000]}";
+  # minimal-tmux-status's default window format plus the agent state workmux
+  # keeps in @workmux_status.
+  windowFormat = " #I:#{?#{m:ssh*,#{pane_current_command}},#(ps -t #{pane_tty} -o args= | grep \"^ssh \" | sed \"s/.* //\"),#W}#{?@workmux_status, #{@workmux_status},} ";
 in
 {
   # One git worktree + one tmux window per task: `workmux add <branch>` (or
@@ -32,12 +110,37 @@ in
   # clean up. The agent's hooks (wired where the agent is configured) report
   # its state, shown next to the window name.
   home.packages = [ pkgs.workmux ];
+
+  # A home-manager switch only replaces tmux.conf; a running server keeps the
+  # old settings until it re-reads the file. Do that on activation, whenever
+  # the generated config changed and a server is up. With secureSocket the
+  # socket lives under XDG_RUNTIME_DIR, which the activation environment may
+  # not have exported.
+  xdg.configFile."tmux/tmux.conf".onChange = ''
+    ${lib.optionalString config.programs.tmux.secureSocket ''
+      export TMUX_TMPDIR="''${TMUX_TMPDIR:-''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}}"
+    ''}
+    tmux=${lib.getExe config.programs.tmux.package}
+    if "$tmux" list-sessions >/dev/null 2>&1; then
+      "$tmux" source-file ${config.xdg.configHome}/tmux/tmux.conf || true
+    fi
+  '';
   xdg.configFile."workmux/config.yaml".source = (pkgs.formats.yaml { }).generate "workmux.yaml" {
     # Also answers the first-run prompt, which could not save its answer to
     # this read-only file.
     nerdfont = true;
     auto_update_check = false;
     agent = "claude";
+    # Per-task model choice: `workmux add <branch> -a opus`. Plain `claude`
+    # (the default above) keeps whatever model the Claude settings select.
+    agents = lib.genAttrs [ "fable" "opus" "sonnet" "haiku" ] (model: {
+      type = "claude";
+      command = "claude";
+      args = [
+        "--model"
+        model
+      ];
+    });
     worktree_dir = "~/workspace/.worktrees/{project}";
     panes = [
       {
@@ -45,6 +148,10 @@ in
         focus = true;
       }
     ];
+    # Dashboard (Alt+w): agents that just reported back at the top, the ones
+    # sitting longest at the bottom. Only the default: `s` in the dashboard
+    # cycles the mode and that choice is remembered over this one.
+    dashboard.sort_mode = "recency";
     # The window format is set with the status bar plugin below.
     status_format = false;
     status_icons = {
@@ -104,11 +211,16 @@ in
         extraConfig = ''
           set -g @minimal-tmux-justify 'left'
 
+          # The plugin's left label, highlighted in the session's accent while
+          # the prefix is held. It reads "tmux" in every session: in the loop
+          # session (Alt+l below) the yellow window tab already says "loop".
+          set -g @minimal-tmux-status-left '#{?client_prefix,${accent},#[bg=default fg=default]}#[bold] tmux #[bg=default,fg=default,bold]'
+
           # The plugin's default window format plus the agent state workmux
           # keeps in @workmux_status (set by the agent's hooks). workmux would
           # inject this itself, per session, but status_format is off below so
           # the format lives here.
-          set -g @minimal-tmux-window-status-format ' #I:#{?#{m:ssh*,#{pane_current_command}},#(ps -t #{pane_tty} -o args= | grep "^ssh " | sed "s/.* //"),#W}#{?@workmux_status, #{@workmux_status},} '
+          set -g @minimal-tmux-window-status-format '${windowFormat}'
         '';
       }
       # Sessions, windows (with their names), layouts and working directories
@@ -117,11 +229,17 @@ in
       {
         plugin = tmuxPlugins.resurrect;
         extraConfig = ''
-          # A pane that ran Claude comes back with the most recent
-          # conversation of its directory. Exact for one agent per worktree;
-          # several sessions in one directory all resume the latest one. The
-          # pattern stops at "claude" so claude-tasks and the like are left out.
-          set -g @resurrect-processes '"~/bin/claude( |$)->claude --continue"'
+          # A pane that ran Claude comes back with its own conversation. The
+          # save hook below rewrites the saved command of every Claude pane
+          # that carries @claude_session_id (set by the agent's SessionStart
+          # hook, wired where the agent is configured) to
+          # "claude-resume <id>", which the first entry turns back into
+          # `claude --resume <id>`. A Claude pane without the option falls to
+          # the second entry: the most recent conversation of its directory,
+          # which is only right for one session per directory. That pattern
+          # stops at "claude" so claude-tasks and the like are left out.
+          set -g @resurrect-processes '"~claude-resume->claude --resume *" "~/bin/claude( |$)->claude --continue"'
+          set -g @resurrect-hook-post-save-layout '${resurrectClaudeSessions}'
         '';
       }
       # Must stay last: it saves from a hook appended to status-right, which a
@@ -129,12 +247,25 @@ in
       {
         plugin = tmuxPlugins.continuum;
         extraConfig = ''
-          set -g @continuum-restore 'on'
+          # Saving only. continuum's own restore-on-start runs one second
+          # into the config load, which is before the first client's session
+          # exists: the saved sessions are created first and the client then
+          # lands in a new, empty one. The restore is started from the first
+          # attach instead (below).
+          set -g @continuum-restore 'off'
           set -g @continuum-save-interval '5'
         '';
       }
     ];
     extraConfig = ''
+      # Restore the saved sessions once the first client has attached to a
+      # server that has just started. By then the client's own session exists,
+      # so tmux-resurrect restores into it and switches the client to the
+      # session it was in at the last save. Started from here rather than from
+      # a client-attached hook, which never ran for the client whose `tmux`
+      # started the server when tried; the script waits for that client itself.
+      run-shell -b "${resurrectRestoreOnce}"
+
       bind -n S-Up resize-pane -U 5
       bind -n S-Down resize-pane -D 5
       bind -n S-Left resize-pane -L 5
@@ -200,6 +331,12 @@ in
       # under minimal-tmux-status's current-format. Pin the old default.
       set -g window-status-current-style default
 
+      # One accent per session, as an editor's statusline changes colour with
+      # the mode: the current window is yellow in the loop session and the
+      # plugin's blue everywhere else. Replaces the plugin's own
+      # current-window format, which takes a single fixed colour.
+      set -g window-status-current-format '${accent}${windowFormat}#{?window_zoomed_flag,󰊓 ,}#[fg=default bg=default]'
+
       # prefix+T: Claude Code task list in a right side pane — every task, not
       # the five-row Ctrl+T view. Follows the most recently active session.
       bind T split-window -h -l 45 "${pkgs.claude-tasks}/bin/claude-tasks --follow"
@@ -216,6 +353,32 @@ in
       # rather than a popup, because a popup takes every key and could not be
       # closed with the key that opened it. The pane option marks it.
       bind -n M-w if -F '#{@workmux_dashboard}' 'kill-pane' 'new-pane -O -x90% -y90% -X5% -Y5% -s bg=default -S fg=#4C566A -R fg=#4C566A "${pkgs.workmux}/bin/workmux dashboard" ; set -p @workmux_dashboard 1'
+
+      # Alt+l toggles the "loop" session: one long-lived front-desk agent in
+      # ~/workspace that takes requests and commissions workmux worktrees,
+      # kept apart from the sessions whose windows hold the workers. From
+      # anywhere it switches to `loop` (created on first use, running
+      # @loop-command if set, else a shell); inside `loop` it goes back to the
+      # session it was called from.
+      bind -n M-l if -F '#{==:#{session_name},loop}' 'switch-client -l' 'run-shell "tmux has-session -t =loop 2>/dev/null || tmux new-session -d -s loop -c ~/workspace #{q:@loop-command}; tmux switch-client -t =loop"'
+
+      # Escape closes a prompt (new session, rename window). keyMode = "vi"
+      # also puts the prompt line in vi mode, where Escape only leaves insert
+      # mode and the prompt stays open; copy-mode keeps its vi keys.
+      set -g status-keys emacs
+
+      # Sessions without the prefix, next to tilish's Alt keys: Alt+s opens the
+      # session picker (what prefix+s does: arrows or j/k, Enter to switch, x
+      # to kill one), Alt+a asks for a name and creates a session in the
+      # current pane's directory, or switches to it if the name exists.
+      bind -n M-s choose-tree -Zs
+      bind -n M-a command-prompt -p "New session:" "new-session -A -s '%%' -c '#{pane_current_path}'"
+
+      # Alt+s was tilish's main-horizontal layout; Alt+v now toggles between
+      # main-vertical (the default) and main-horizontal instead. The window
+      # option remembers which one is on, since tmux does not expose the
+      # layout's name. Declared after the plugins, so these replace tilish's.
+      bind -n M-v if -F '#{==:#{@main-layout},main-horizontal}' 'select-layout main-vertical ; select-layout -E ; set -w @main-layout main-vertical' 'select-layout main-horizontal ; select-layout -E ; set -w @main-layout main-horizontal'
 
       # new shortcut to clean terminal
       bind -n C-p send-keys C-l

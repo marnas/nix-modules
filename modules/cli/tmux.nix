@@ -96,6 +96,43 @@ let
     ${pkgs.coreutils}/bin/rm -f "$tmp"
   '';
 
+  # Alt+h (below), called with the current session's name, the window to
+  # move, the session's window count and the client. Outside `hold` the
+  # window goes to `hold`; inside it, back to the most recently attached
+  # session that is neither `loop` nor `hold`. A missing destination is
+  # created detached, and the moved window replaces (-k) the shell window
+  # that comes with it. The client stays where it is, unless this was its
+  # session's last window: the session ends with it, so the client follows
+  # the window rather than being detached.
+  holdToggle = pkgs.writeShellScript "tmux-hold-toggle" ''
+    set -eu
+    tmux=${lib.getExe config.programs.tmux.package}
+    session="$1" window="$2" windows="$3" client="$4"
+    if [ "$session" = hold ]; then
+      dest="$("$tmux" list-sessions \
+        -f '#{&&:#{!=:#{session_name},loop},#{!=:#{session_name},hold}}' \
+        -F '#{session_last_attached} #{session_id}' |
+        ${pkgs.coreutils}/bin/sort -rn | ${pkgs.coreutils}/bin/head -n 1 |
+        ${pkgs.coreutils}/bin/cut -d ' ' -f 2)"
+      new=()
+    else
+      dest="$("$tmux" list-sessions -f '#{==:#{session_name},hold}' -F '#{session_id}')"
+      new=(-s hold)
+    fi
+    if [ -z "$dest" ]; then
+      read -r dest placeholder < <("$tmux" new-session -d "''${new[@]}" -P -F '#{session_id} #{window_id}')
+      to=(-k -t "$placeholder")
+    else
+      to=(-t "$dest:")
+    fi
+    if [ "$windows" -le 1 ]; then
+      "$tmux" switch-client -c "$client" -t "$dest"
+      "$tmux" move-window -s "$window" "''${to[@]}"
+    else
+      "$tmux" move-window -d -s "$window" "''${to[@]}"
+    fi
+  '';
+
   # Status bar pieces shared by the label and the window list. Styles inside
   # a #{?...} branch are space-separated: a comma would end the branch.
   inLoop = "#{==:#{session_name},loop}";
@@ -364,6 +401,15 @@ in
       # reports as the pane's command, so the Claude-title rename never sees
       # a Claude pane there and would fall back to the directory name.
       bind -n M-l if -F '#{==:#{session_name},loop}' 'switch-client -l' 'run-shell "tmux has-session -t =loop 2>/dev/null || tmux new-session -d -s loop -n loop -c ~/workspace #{q:@loop-command}; tmux switch-client -t =loop"'
+
+      # Alt+h parks the current window in the "hold" session, for workers
+      # waiting on someone else (a review, a rollout), so the session being
+      # worked in keeps only the ones being driven; inside `hold` it sends
+      # the window back to the most recently attached session other than
+      # `loop`. `hold` is created on first use and disappears with its last
+      # window; workmux follows the agent's pane wherever it goes. Does
+      # nothing in `loop`, whose window is never parked. See holdToggle.
+      bind -n M-h if -F '#{!=:#{session_name},loop}' 'run-shell "${holdToggle} #{q:session_name} #{window_id} #{session_windows} #{q:client_name}"'
 
       # Escape closes a prompt (new session, rename window). keyMode = "vi"
       # also puts the prompt line in vi mode, where Escape only leaves insert

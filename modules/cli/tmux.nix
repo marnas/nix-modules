@@ -359,8 +359,11 @@ in
       # kept apart from the sessions whose windows hold the workers. From
       # anywhere it switches to `loop` (created on first use, running
       # @loop-command if set, else a shell); inside `loop` it goes back to the
-      # session it was called from.
-      bind -n M-l if -F '#{==:#{session_name},loop}' 'switch-client -l' 'run-shell "tmux has-session -t =loop 2>/dev/null || tmux new-session -d -s loop -c ~/workspace #{q:@loop-command}; tmux switch-client -t =loop"'
+      # session it was called from. The window is named explicitly: its
+      # command runs under the shell (`fish -c ...`), which is what tmux
+      # reports as the pane's command, so the Claude-title rename never sees
+      # a Claude pane there and would fall back to the directory name.
+      bind -n M-l if -F '#{==:#{session_name},loop}' 'switch-client -l' 'run-shell "tmux has-session -t =loop 2>/dev/null || tmux new-session -d -s loop -n loop -c ~/workspace #{q:@loop-command}; tmux switch-client -t =loop"'
 
       # Escape closes a prompt (new session, rename window). keyMode = "vi"
       # also puts the prompt line in vi mode, where Escape only leaves insert

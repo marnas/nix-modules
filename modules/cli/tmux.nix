@@ -96,18 +96,20 @@ let
     ${pkgs.coreutils}/bin/rm -f "$tmp"
   '';
 
-  # Alt+h (below), called with the current session's name, the window to
-  # move, the session's window count and the client. Outside `hold` the
-  # window goes to `hold`; inside it, back to the most recently attached
-  # session that is neither `loop` nor `hold`. A missing destination is
-  # created detached, and the moved window replaces (-k) the shell window
-  # that comes with it. The client stays where it is, unless this was its
-  # session's last window: the session ends with it, so the client follows
-  # the window rather than being detached.
+  # Alt+h (below), called with the current session's name and id, the
+  # window to move, the session's window count and the client. Outside
+  # `hold` the window goes to `hold`; inside it, back to the most recently
+  # attached session that is neither `loop` nor `hold`. A missing
+  # destination is created detached, and the moved window replaces (-k)
+  # the shell window that comes with it. The client stays where it is,
+  # unless this was its session's last window: the session ends with it,
+  # so the client follows the window rather than being detached. Both
+  # sessions are renumbered afterwards, so neither keeps a gap (see
+  # renumber-windows).
   holdToggle = pkgs.writeShellScript "tmux-hold-toggle" ''
     set -eu
     tmux=${lib.getExe config.programs.tmux.package}
-    session="$1" window="$2" windows="$3" client="$4"
+    session="$1" source="$2" window="$3" windows="$4" client="$5"
     if [ "$session" = hold ]; then
       dest="$("$tmux" list-sessions \
         -f '#{&&:#{!=:#{session_name},loop},#{!=:#{session_name},hold}}' \
@@ -130,7 +132,10 @@ let
       "$tmux" move-window -s "$window" "''${to[@]}"
     else
       "$tmux" move-window -d -s "$window" "''${to[@]}"
+      # renumber-windows reacts to a closed window, not a moved one.
+      "$tmux" move-window -r -t "$source:"
     fi
+    "$tmux" move-window -r -t "$dest:"
   '';
 
   # Status bar pieces shared by the label and the window list. Styles inside
@@ -330,6 +335,11 @@ in
 
       set-option -g focus-events on
 
+      # Windows are switched to by number (Alt+1..9), so keep them numbered
+      # 1..n: closing one renumbers the rest. Only closing does: after
+      # moving a window (Alt+h), holdToggle renumbers both sessions itself.
+      set -g renumber-windows on
+
       set-option -ga terminal-overrides ",${terminal}:Tc"
 
       # Window names: Claude's own session title when any pane of the window
@@ -409,7 +419,7 @@ in
       # `loop`. `hold` is created on first use and disappears with its last
       # window; workmux follows the agent's pane wherever it goes. Does
       # nothing in `loop`, whose window is never parked. See holdToggle.
-      bind -n M-h if -F '#{!=:#{session_name},loop}' 'run-shell "${holdToggle} #{q:session_name} #{window_id} #{session_windows} #{q:client_name}"'
+      bind -n M-h if -F '#{!=:#{session_name},loop}' 'run-shell "${holdToggle} #{q:session_name} #{q:session_id} #{window_id} #{session_windows} #{q:client_name}"'
 
       # Escape closes a prompt (new session, rename window). keyMode = "vi"
       # also puts the prompt line in vi mode, where Escape only leaves insert

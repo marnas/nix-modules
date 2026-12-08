@@ -97,32 +97,24 @@ let
   '';
 
   # Alt+h (below), called with the current session's name and id, the
-  # window to move, the session's window count and the client. Outside
-  # `hold` the window goes to `hold`; inside it, back to the most recently
-  # attached session that is neither `loop` nor `hold`. A missing
-  # destination is created detached, and the moved window replaces (-k)
-  # the shell window that comes with it. The client stays where it is,
-  # unless this was its session's last window: the session ends with it,
-  # so the client follows the window rather than being detached. Both
-  # sessions are renumbered afterwards, so neither keeps a gap (see
-  # renumber-windows).
+  # window to move, the session's window count and the client. Workers
+  # live in three fixed sessions: `loop` (the front desk), `work` (the
+  # ones being driven) and `hold` (the parked ones). Outside `hold` the
+  # window goes to `hold`, from any session; inside it, always to `work`,
+  # whichever session it was parked from. A missing destination is
+  # created detached, and the moved window replaces (-k) the shell window
+  # that comes with it. The client stays where it is, unless this was its
+  # session's last window: the session ends with it, so the client follows
+  # the window rather than being detached. Both sessions are renumbered
+  # afterwards, so neither keeps a gap (see renumber-windows).
   holdToggle = pkgs.writeShellScript "tmux-hold-toggle" ''
     set -eu
     tmux=${lib.getExe config.programs.tmux.package}
     session="$1" source="$2" window="$3" windows="$4" client="$5"
-    if [ "$session" = hold ]; then
-      dest="$("$tmux" list-sessions \
-        -f '#{&&:#{!=:#{session_name},loop},#{!=:#{session_name},hold}}' \
-        -F '#{session_last_attached} #{session_id}' |
-        ${pkgs.coreutils}/bin/sort -rn | ${pkgs.coreutils}/bin/head -n 1 |
-        ${pkgs.coreutils}/bin/cut -d ' ' -f 2)"
-      new=()
-    else
-      dest="$("$tmux" list-sessions -f '#{==:#{session_name},hold}' -F '#{session_id}')"
-      new=(-s hold)
-    fi
+    if [ "$session" = hold ]; then name=work; else name=hold; fi
+    dest="$("$tmux" list-sessions -f "#{==:#{session_name},$name}" -F '#{session_id}')"
     if [ -z "$dest" ]; then
-      read -r dest placeholder < <("$tmux" new-session -d "''${new[@]}" -P -F '#{session_id} #{window_id}')
+      read -r dest placeholder < <("$tmux" new-session -d -s "$name" -P -F '#{session_id} #{window_id}')
       to=(-k -t "$placeholder")
     else
       to=(-t "$dest:")
@@ -412,13 +404,14 @@ in
       # a Claude pane there and would fall back to the directory name.
       bind -n M-l if -F '#{==:#{session_name},loop}' 'switch-client -l' 'run-shell "tmux has-session -t =loop 2>/dev/null || tmux new-session -d -s loop -n loop -c ~/workspace #{q:@loop-command}; tmux switch-client -t =loop"'
 
-      # Alt+h parks the current window in the "hold" session, for workers
-      # waiting on someone else (a review, a rollout), so the session being
-      # worked in keeps only the ones being driven; inside `hold` it sends
-      # the window back to the most recently attached session other than
-      # `loop`. `hold` is created on first use and disappears with its last
-      # window; workmux follows the agent's pane wherever it goes. Does
-      # nothing in `loop`, whose window is never parked. See holdToggle.
+      # Alt+h moves workers between the three sessions they live in: `loop`
+      # (the front desk, Alt+l), `work` (the ones being driven) and `hold`
+      # (the ones waiting on someone else: a review, a rollout). From any
+      # session but `loop` and `hold` it parks the current window in `hold`;
+      # inside `hold` it sends the window to `work`. Either is created on
+      # first use and disappears with its last window; workmux follows the
+      # agent's pane wherever it goes. Does nothing in `loop`, whose window
+      # is never parked. See holdToggle.
       bind -n M-h if -F '#{!=:#{session_name},loop}' 'run-shell "${holdToggle} #{q:session_name} #{q:session_id} #{window_id} #{session_windows} #{q:client_name}"'
 
       # Escape closes a prompt (new session, rename window). keyMode = "vi"

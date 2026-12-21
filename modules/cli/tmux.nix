@@ -65,6 +65,10 @@ let
   # that exact conversation rather than the latest one in the directory. The
   # permission mode is the only launch flag carried over: the others (an
   # initial prompt above all) must not be replayed.
+  # A Claude pane in the `loop` session (the name Alt+l keys on) is the
+  # loop agent instead: it becomes ":claude-loop-resume <id>", or
+  # ":claude-loop-continue" without an id, and no flag is kept, since the
+  # restore relaunches it from the current @loop-command (loopClaude).
   resurrectClaudeSessions = pkgs.writeShellScript "tmux-resurrect-claude-sessions" ''
     file="$1"
     [ -f "$file" ] || exit 0
@@ -72,21 +76,24 @@ let
     if ${pkgs.gawk}/bin/awk -F'\t' -v OFS='\t' -v tmux=${lib.getExe config.programs.tmux.package} '
       $1 == "pane" && $11 ~ /\/bin\/claude( |$)/ {
         target = $2 ":" $3 "." $6
+        id = ""
         # The target goes through a shell: skip a session name that could
         # be read as anything but a name.
         if (target ~ /^[-A-Za-z0-9_.:@+ ]+$/) {
           cmd = tmux " show-options -pqv -t \"" target "\" @claude_session_id 2>/dev/null"
-          id = ""
           cmd | getline id
           close(cmd)
-          if (id ~ /^[0-9a-f-]+$/) {
-            mode = ""
-            if (match($11, /--permission-mode[ =][A-Za-z]+/)) {
-              mode = " " substr($11, RSTART, RLENGTH)
-              sub(/=/, " ", mode)
-            }
-            $11 = ":claude-resume " id mode
+        }
+        if (id !~ /^[0-9a-f-]+$/) id = ""
+        if ($2 == "loop") {
+          $11 = (id != "") ? ":claude-loop-resume " id : ":claude-loop-continue"
+        } else if (id != "") {
+          mode = ""
+          if (match($11, /--permission-mode[ =][A-Za-z]+/)) {
+            mode = " " substr($11, RSTART, RLENGTH)
+            sub(/=/, " ", mode)
           }
+          $11 = ":claude-resume " id mode
         }
       }
       { print }
@@ -94,6 +101,21 @@ let
       ${pkgs.coreutils}/bin/cat "$tmp" > "$file"
     fi
     ${pkgs.coreutils}/bin/rm -f "$tmp"
+  '';
+
+  # Restore command of the loop pane, called with the Claude flags that pick
+  # the conversation (--resume <id> or --continue). Runs @loop-command as it
+  # is set now, not as it was when saved (its store paths change with every
+  # generation), through default-shell as Alt+l's new-session does; with the
+  # option unset, plain `claude`. The inner exec matters: fish -c stays as
+  # the parent of its command, and the next save, which reads the pane
+  # shell's child, would then see "fish -c claude ..." and not match it.
+  loopClaude = pkgs.writeShellScript "tmux-loop-claude" ''
+    tmux=${lib.getExe config.programs.tmux.package}
+    cmd="$("$tmux" show-options -gqv @loop-command)"
+    [ -n "$cmd" ] || exec claude "$@"
+    shell="$("$tmux" show-options -gqv default-shell)"
+    exec "''${shell:-${pkgs.bash}/bin/sh}" -c "exec $cmd $*"
   '';
 
   # Alt+h (below), called with the current session's name, the window to
@@ -272,10 +294,16 @@ in
           # hook, wired where the agent is configured) to
           # "claude-resume <id>", which the first entry turns back into
           # `claude --resume <id>`. A Claude pane without the option falls to
-          # the second entry: the most recent conversation of its directory,
+          # the last entry: the most recent conversation of its directory,
           # which is only right for one session per directory. That pattern
           # stops at "claude" so claude-tasks and the like are left out.
-          set -g @resurrect-processes '"~claude-resume->claude --resume *" "~/bin/claude( |$)->claude --continue"'
+          # The loop pane (session `loop`) is saved as
+          # "claude-loop-resume <id>" or "claude-loop-continue" and the two
+          # middle entries run loopClaude: the current @loop-command (plain
+          # `claude` when unset) plus `--resume <id>` or `--continue`.
+          # tmux-resurrect joins the commands of every entry that matches,
+          # not just the first, so no pattern may match another's marker.
+          set -g @resurrect-processes '"~claude-resume->claude --resume *" "~claude-loop-resume->${loopClaude} --resume *" "~claude-loop-continue->${loopClaude} --continue" "~/bin/claude( |$)->claude --continue"'
           set -g @resurrect-hook-post-save-layout '${resurrectClaudeSessions}'
         '';
       }

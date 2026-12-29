@@ -17,6 +17,21 @@ in
 
   config.programs.waybar = {
     enable = true;
+    # Waybar 0.16.0 looks for "configProvider: lua" in "systeminfo", which
+    # Hyprland 0.57.0 no longer prints, so it sends legacy dispatches and
+    # workspace clicks fail. Upstream PR 5421 (unmerged on 2026-12-29) probes
+    # with a no-op "eval" instead, which also covers older Hyprland. Drop once
+    # the packaged waybar includes it or another fix for this.
+    # https://github.com/Alexays/Waybar/pull/5421
+    package = pkgs.waybar.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [
+        (pkgs.fetchpatch {
+          name = "waybar-hyprland-detect-lua-with-eval.patch";
+          url = "https://github.com/Alexays/Waybar/commit/00190ed0c275e89ad7323e1cf92d6a22e9b106b3.patch";
+          hash = "sha256-5Nk2ESqI1dAWBg58xK8fm9uSYNvorwD/kA0lqnxVY2A=";
+        })
+      ];
+    });
     systemd.enable = true;
     settings = [
       {

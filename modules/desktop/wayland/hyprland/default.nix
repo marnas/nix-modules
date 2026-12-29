@@ -54,12 +54,16 @@ in
           mode = "2560x1440@359.98";
           position = "0x0";
           scale = 1;
+          # 10-bit so the auto-HDR switch (render:cm_auto_hdr) has a real
+          # HDR10 link; at 8-bit Hyprland warns and gradients band.
+          bitdepth = 10;
         }
         {
           output = "DP-2";
           mode = "2560x1440@359.98";
           position = "2560x0";
           scale = 1;
+          bitdepth = 10;
         }
         {
           output = "HDMI-A-1";

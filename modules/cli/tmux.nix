@@ -444,11 +444,12 @@ in
       # mode and the prompt stays open; copy-mode keeps its vi keys.
       set -g status-keys emacs
 
-      # Sessions without the prefix, next to tilish's Alt keys: Alt+s opens the
-      # session picker (what prefix+s does: arrows or j/k, Enter to switch, x
-      # to kill one), Alt+a asks for a name and creates a session in the
-      # current pane's directory, or switches to it if the name exists.
-      bind -n M-s choose-tree -Zs
+      # Sessions without the prefix, next to tilish's Alt keys: Alt+s toggles
+      # the session picker (what prefix+s does: arrows or j/k, Enter to switch,
+      # x to kill one; while it is open the key sends q to close it), Alt+a
+      # asks for a name and creates a session in the current pane's directory,
+      # or switches to it if the name exists.
+      bind -n M-s if -F '#{==:#{pane_mode},tree-mode}' 'send-keys q' 'choose-tree -Zs'
       bind -n M-a command-prompt -p "New session:" "new-session -A -s '%%' -c '#{pane_current_path}'"
 
       # Alt+s was tilish's main-horizontal layout; Alt+v now toggles between

@@ -136,6 +136,7 @@ in
           icon-size = 18;
           spacing = 7;
           reverse-direction = true;
+          tooltip = false;
         };
       }
     ];

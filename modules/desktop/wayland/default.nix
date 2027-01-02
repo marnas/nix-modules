@@ -31,7 +31,7 @@ in
     ./tofi.nix
     ./swaync.nix
     ./swayidle.nix
-
+    ./osd.nix
   ];
 
   xdg = {

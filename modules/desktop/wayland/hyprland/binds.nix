@@ -31,6 +31,36 @@ let
   passmanager = "1password";
   slurp = "${pkgs.slurp}/bin/slurp";
   terminal = config.home.sessionVariables.TERMINAL or "ghostty";
+
+  # The same wpctl calls as before, then the result drawn by SwayOSD (osd.nix)
+  # on the focused monitor. Muted: crossed-out icon and an empty bar.
+  volume = pkgs.writeShellScript "volume" ''
+    sink=@DEFAULT_AUDIO_SINK@
+    case "$1" in
+      up) wpctl set-volume -l 1.5 "$sink" 5%+ ;;
+      down) wpctl set-volume "$sink" 5%- ;;
+      mute) wpctl set-mute "$sink" toggle ;;
+    esac
+
+    # "Volume: 0.45" or "Volume: 0.45 [MUTED]"
+    read -r _ level muted <<<"$(wpctl get-volume "$sink")"
+    percent=$((10#''${level/./}))
+    osd=(--monitor "$(hyprctl activeworkspace -j | ${pkgs.jq}/bin/jq -r .monitor)")
+    if [ -n "$muted" ]; then
+      osd+=(--custom-icon audio-volume-muted-symbolic --custom-progress 0)
+    else
+      if [ "$percent" -ge 66 ]; then
+        icon=high
+      elif [ "$percent" -ge 33 ]; then
+        icon=medium
+      else
+        icon=low
+      fi
+      if [ "$percent" -gt 100 ]; then level=1.0; fi
+      osd+=(--custom-icon "audio-volume-$icon-symbolic" --custom-progress "$level" --custom-progress-text "$percent%")
+    fi
+    exec ${config.services.swayosd.package}/bin/swayosd-client "''${osd[@]}"
+  '';
 in
 {
   wayland.windowManager.hyprland.settings.bind = [
@@ -58,9 +88,9 @@ in
     (bind "SUPER + SHIFT + E" (dsp ''window.move({ monitor = "+1" })''))
 
     # Volume
-    (bind "XF86AudioRaiseVolume" (exec "wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+"))
-    (bind "XF86AudioLowerVolume" (exec "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"))
-    (bind "XF86AudioMute" (exec "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"))
+    (bind "XF86AudioRaiseVolume" (exec "${volume} up"))
+    (bind "XF86AudioLowerVolume" (exec "${volume} down"))
+    (bind "XF86AudioMute" (exec "${volume} mute"))
 
     # MPD Controls
     (bind "XF86AudioPlay" (exec "${mpc} toggle"))

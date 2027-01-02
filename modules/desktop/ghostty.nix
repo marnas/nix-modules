@@ -45,6 +45,11 @@ in
       # default padding: nothing there was asked to change.
       background = if isLinux then p.surface else "181818";
       background-opacity = lib.mkIf isLinux p.alpha.terminal;
+      # Needed for the blur, not a style choice: GTK 4.24 binds
+      # ext-background-effect-v1 on every surface with an empty region, and
+      # Hyprland 0.57 takes an empty region as "no blur here" whatever
+      # decoration.blur says. With this on, Ghostty declares its whole window.
+      background-blur = lib.mkIf isLinux true;
       window-padding-x = lib.mkIf isLinux 12;
       window-padding-y = lib.mkIf isLinux 10;
 

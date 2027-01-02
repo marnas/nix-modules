@@ -77,6 +77,7 @@
       homeManagerModules = rec {
         # cli
         bat = ./modules/cli/bat.nix;
+        btop = ./modules/cli/btop.nix;
         eza = ./modules/cli/eza.nix;
         fish = ./modules/cli/fish.nix;
         # Unused for now (tmux + workmux instead); uncomment here and in `cli`
@@ -89,6 +90,7 @@
         cli = {
           imports = [
             bat
+            btop
             eza
             fish
             # herdr

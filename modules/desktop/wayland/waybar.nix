@@ -81,6 +81,7 @@ in
         };
         "hyprland/workspaces" = {
           format = "{icon}";
+          tooltip = false;
           disable-scroll = true;
           format-icons = {
             "6" = "1";

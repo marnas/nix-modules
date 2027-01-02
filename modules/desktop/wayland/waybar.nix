@@ -39,13 +39,16 @@ in
         modules-left = [ "hyprland/workspaces" ];
         modules-right = [
           "tray"
+          "custom/separator"
+          # Hidden while no controller is connected; carries its own trailing
+          # separator so the bar then looks as if it were not there.
+          "upower"
         ]
         ++ lib.optionals cfg.tailscale.enable [
-          "custom/separator"
           "custom/tailscale"
+          "custom/separator"
         ]
         ++ [
-          "custom/separator"
           "custom/fcitx5"
           "custom/separator"
           "pulseaudio"
@@ -132,6 +135,17 @@ in
           interval = 1;
           tooltip = false;
         };
+        # Xbox controller battery, as the pad reports it over Bluetooth LE
+        # (BlueZ battery service -> upower). The level is coarse: it read 100%
+        # after 3-4 h of play (2027-01-02). The grey "|" is the separator that
+        # custom/separator would otherwise draw (same colour as in the style).
+        upower = {
+          model = "Xbox Wireless Controller";
+          format = "󰊴  {percentage} <span color=\"#727072\">|</span>";
+          show-icon = false;
+          hide-if-empty = true;
+          tooltip = false;
+        };
         tray = {
           icon-size = 18;
           spacing = 7;
@@ -206,6 +220,12 @@ in
 
       window #tray {
         margin: 0 5px;
+      }
+
+      /* No right margin: the module ends in its own separator. */
+      window #upower {
+        margin: 0 0 0 4px;
+        padding: 0;
       }
 
       window #custom-fcitx5 {

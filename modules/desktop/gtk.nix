@@ -35,6 +35,13 @@ in
       name = "Adwaita-dark";
       package = pkgs.gnome-themes-extra;
     };
+    # Thin-line symbolic icons and soft folders. Folders are yellow, the
+    # palette's accent, instead of Adwaita's bright blue; the colour is a
+    # build variant of the package (grey was tried and rejected).
+    iconTheme = {
+      name = "Colloid-Yellow-Dark";
+      package = pkgs.colloid-icon-theme.override { colorVariants = [ "yellow" ]; };
+    };
     # GTK 4 needs no theme: it only has Adwaita and follows colorScheme.
     # Explicit null because the default still inherits gtk.theme here.
     gtk4.theme = null;

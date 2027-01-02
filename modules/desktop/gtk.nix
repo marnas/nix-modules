@@ -40,7 +40,22 @@ in
     # build variant of the package (grey was tried and rejected).
     iconTheme = {
       name = "Colloid-Yellow-Dark";
-      package = pkgs.colloid-icon-theme.override { colorVariants = [ "yellow" ]; };
+      # Upstream draws folders as grey outlines below 32px (list views) and
+      # only colours the large ones. Point the small sizes at the coloured
+      # artwork so a folder is yellow at every size.
+      package = (pkgs.colloid-icon-theme.override { colorVariants = [ "yellow" ]; }).overrideAttrs (old: {
+        postInstall = (old.postInstall or "") + ''
+          for small in $out/share/icons/*/places/{16,22,24}; do
+            [ -d "$small" ] || continue
+            for icon in "$small"/folder*.svg "$small"/user-*.svg; do
+              name=$(basename "$icon")
+              if [ -e "$small/../scalable/$name" ]; then
+                ln -sf "../scalable/$name" "$icon"
+              fi
+            done
+          done
+        '';
+      });
     };
     # GTK 4 needs no theme: it only has Adwaita and follows colorScheme.
     # Explicit null because the default still inherits gtk.theme here.

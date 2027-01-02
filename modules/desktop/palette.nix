@@ -1,5 +1,5 @@
 # The desktop's design tokens, read by every themed module (Hyprland, waybar,
-# tofi, swaync, swaylock, ghostty, tmux) so a value is written once.
+# tofi, swaync, hyprlock, ghostty, tmux) so a value is written once.
 # Colours are bare RRGGBB; the helpers below turn them into what each consumer
 # wants. Usage: `p = import ./palette.nix { inherit lib; };`
 { lib }:

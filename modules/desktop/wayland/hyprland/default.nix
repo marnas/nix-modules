@@ -130,6 +130,10 @@ in
         misc = {
           focus_on_activate = true;
           force_default_wallpaper = 0;
+          # Lock screen as glass: keep rendering the desktop under the lock
+          # surface and blur it (hyprlock config in ../swayidle.nix).
+          session_lock_xray = true;
+          session_lock_blur = true;
         };
 
         dwindle = {

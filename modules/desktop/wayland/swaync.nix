@@ -8,7 +8,6 @@ let
   hyprctl = lib.getExe' config.wayland.windowManager.hyprland.package "hyprctl";
   jq = lib.getExe pkgs.jq;
   systemctl = "${pkgs.systemd}/bin/systemctl";
-  loginctl = "${pkgs.systemd}/bin/loginctl";
   notify-send = "${pkgs.libnotify}/bin/notify-send";
   swaync-client = lib.getExe' config.services.swaync.package "swaync-client";
   pw-play = lib.getExe' pkgs.pipewire "pw-play";
@@ -205,20 +204,15 @@ in
         "notifications"
       ];
       widget-config = {
-        # Top row: 󰌾 (immediate, harmless) left, ⏻ dropdown right, both as
-        # identical circular icon buttons. Everything under ⏻ goes through
-        # cc-confirm.
+        # Top row: quick toggles left (empty here; a host appends its own,
+        # such as game mode), ⏻ dropdown right, all as identical circular
+        # icon buttons. Everything under ⏻ goes through cc-confirm. There is
+        # no Lock button: the screen locks on idle and before sleep
+        # (swayidle.nix), or with `loginctl lock-session`.
         menubar = {
           "buttons#quick" = {
             position = "left";
-            actions = [
-              {
-                label = "󰌾";
-                # swayidle handles the logind lock event (swayidle.nix), so the
-                # single lock script stays defined there.
-                command = "${loginctl} lock-session";
-              }
-            ];
+            actions = [ ];
           };
           "menu#power" = {
             label = "⏻";
@@ -389,7 +383,7 @@ in
         background: var(--tile-active);
       }
 
-      /* ---- Session row: ( 󰌾 )                       ( ⏻ ) ------------ */
+      /* ---- Session row: ( toggles )                  ( ⏻ ) ------------ */
       .widget-menubar {
         padding: 4px 6px 8px 6px;
       }
@@ -397,7 +391,7 @@ in
       .widget-menubar > .menu-button-bar > .end {
         margin: 0;
       }
-      /* 󰌾 and ⏻: identical circular icon buttons, 34px */
+      /* Quick toggles and ⏻: identical circular icon buttons, 34px */
       .widget-menubar > .menu-button-bar > .widget-menubar-container button,
       .widget-menubar .quick button,
       .widget-menubar .power button {

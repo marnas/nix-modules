@@ -224,6 +224,12 @@ in
           "dom.security.https_only_mode" = true;
           # Layout
           "browser.uidensity" = 1;
+          # Linux is always dark (desktop/gtk.nix). The default theme already
+          # follows the settings portal's color-scheme; this pref is checked
+          # before the portal (widget/gtk/nsLookAndFeel.cpp), so the chrome
+          # stays dark when the portal is slow or missing at startup. macOS
+          # keeps following the system appearance.
+          "ui.systemUsesDarkTheme" = lib.mkIf pkgs.stdenv.hostPlatform.isLinux 1;
           "browser.uiCustomization.state" = builtins.toJSON {
             currentVersion = 20;
             newElementCount = 5;

@@ -69,7 +69,19 @@ in
         # notification/dnd change; the state lands in the CSS class
         # (none | notification | dnd-none | dnd-notification | inhibited-*).
         "custom/notification" = {
-          format = "";
+          # A bell: outline when empty, filled with unread, crossed out on
+          # Do Not Disturb or while an app inhibits notifications.
+          format = "{icon}";
+          format-icons = {
+            none = "󰂜";
+            notification = "󰂚";
+            dnd-none = "󰪑";
+            dnd-notification = "󰂛";
+            inhibited-none = "󰪑";
+            inhibited-notification = "󰂛";
+            dnd-inhibited-none = "󰪑";
+            dnd-inhibited-notification = "󰂛";
+          };
           return-type = "json";
           exec = "${swaync-client} -swb";
           on-click = "${swaync-client} -t -sw";

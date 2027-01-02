@@ -51,7 +51,11 @@ in
       # decoration.blur says. With this on, Ghostty declares its whole window.
       background-blur = lib.mkIf isLinux true;
       window-padding-x = lib.mkIf isLinux 12;
-      window-padding-y = lib.mkIf isLinux 10;
+      # The rows rarely divide the window height exactly. Unbalanced, the
+      # whole remainder (up to one row) lands under the last line on top of
+      # the padding; balanced, it is shared between top and bottom.
+      window-padding-y = lib.mkIf isLinux 6;
+      window-padding-balance = lib.mkIf isLinux true;
 
       # Disable bottom toast notifications
       app-notifications = false;

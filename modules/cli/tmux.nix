@@ -342,7 +342,10 @@ in
           # The #(...) usage widget (Claude 5h-block % + reset, per-model weekly
           # caps; shared across all panes) is left untouched by that pass and
           # evaluated by tmux itself on each status redraw — see pkgs/claude-usage.
-          set -g @minimal-tmux-status-right '#{agent_session_dots} #{agent_indicator} #[fg=${p.hex p.accent}]#(${pkgs.claude-usage}/bin/claude-usage)#[default] #[bold]#h  '
+          # The widget rests in the palette's muted grey, pushed as the default
+          # so the formatter's `fg=default` comes back to it after a segment it
+          # coloured: yellow and red are kept for a limit that needs attention.
+          set -g @minimal-tmux-status-right '#{agent_session_dots} #{agent_indicator} #[fg=${p.hex p.muted}]#[push-default]#(${pkgs.claude-usage}/bin/claude-usage)#[pop-default]#[default] #[bold]#h  '
         '';
       }
       # Loaded after agent-indicator so token substitution has already happened.

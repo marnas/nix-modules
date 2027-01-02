@@ -12,8 +12,10 @@
 # Per-model weekly segments come from the (undocumented) limits[] array: one
 # weekly_scoped entry per model with its own cap, labelled by
 # scope.model.display_name. Missing or expired entries are simply omitted.
-# Segments are colored by the API's severity; the caller wraps the widget in
-# its base color (#EBCB8B), which segments restore after themselves.
+# Segments are colored by the API's severity, in the terminal's ANSI colors
+# (the desktop palette's accent and its red): yellow asks for attention, red
+# is the limit. A segment goes back to `fg=default` after itself, which is
+# the base color the caller pushed (see the status-right in tmux.nix).
 # Countdown: "2d 4h", "4h 21m", "4h", "42m", "<1m".
 def fmt($mins):
   if $mins < 1 then "<1m"
@@ -36,8 +38,8 @@ def mins_until:
   | . / 60 | floor;
 
 def color($sev; $s):
-  if $sev == "critical" then "#[fg=#BF616A]\($s)#[fg=#EBCB8B]"
-  elif $sev == "warning" then "#[fg=#D08770]\($s)#[fg=#EBCB8B]"
+  if $sev == "critical" then "#[fg=red]\($s)#[fg=default]"
+  elif $sev == "warning" then "#[fg=yellow]\($s)#[fg=default]"
   else $s
   end;
 

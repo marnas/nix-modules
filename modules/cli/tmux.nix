@@ -59,13 +59,21 @@ let
     fi
   '';
 
+  # ps for the save hook below, which walks a pane's process tree.
+  psCmd = if pkgs.stdenv.hostPlatform.isDarwin then "/bin/ps" else "${pkgs.procps}/bin/ps";
+
   # tmux-resurrect post-save-layout hook, called with the state file it just
   # wrote. Field 11 of a "pane" line is ":<full command>"; for a pane running
   # Claude whose @claude_session_id is set it becomes
-  # ":claude-resume <id>[ --permission-mode <mode>]", so the restore resumes
-  # that exact conversation rather than the latest one in the directory. The
-  # permission mode is the only launch flag carried over: the others (an
-  # initial prompt above all) must not be replayed.
+  # ":claude-resume <id>[ --permission-mode <mode>][ --model <model>]", so
+  # the restore resumes that exact conversation rather than the latest one
+  # in the directory. Those two are the only launch flags carried over: the
+  # others (an initial prompt above all) must not be replayed.
+  # tmux-resurrect records the command of the pane process's child. For an
+  # agent started by workmux that is a login shell with Claude under it, so
+  # such a pane is told by its current command (field 10) instead, and the
+  # flags are read from the Claude process found in the pane's process tree.
+  # Without a session id the line stays a shell.
   # A Claude pane in the `loop` session (the name Alt+l keys on) is the
   # loop agent instead: it becomes ":claude-loop-resume <id>", or
   # ":claude-loop-continue" without an id, and no flag is kept, since the
@@ -74,27 +82,99 @@ let
     file="$1"
     [ -f "$file" ] || exit 0
     tmp="$(${pkgs.coreutils}/bin/mktemp)" || exit 0
-    if ${pkgs.gawk}/bin/awk -F'\t' -v OFS='\t' -v tmux=${lib.getExe config.programs.tmux.package} '
-      $1 == "pane" && $11 ~ /\/bin\/claude( |$)/ {
+    if ${pkgs.gawk}/bin/awk -F'\t' -v OFS='\t' -v tmux=${lib.getExe config.programs.tmux.package} -v ps=${psCmd} '
+      # The process table, read once: children and command line per pid.
+      function loadprocs(   cmd, line, f) {
+        if (loaded++) return
+        cmd = ps " -A -ww -o pid=,ppid=,args= 2>/dev/null"
+        while ((cmd | getline line) > 0) {
+          sub(/^ +/, "", line)
+          if (split(line, f, " ") < 3 || f[1] !~ /^[0-9]+$/ || f[2] !~ /^[0-9]+$/) continue
+          kids[f[2]] = kids[f[2]] " " f[1]
+          sub(/^[0-9]+ +[0-9]+ +/, "", line)
+          args[f[1]] = line
+        }
+        close(cmd)
+      }
+      # Pid of the Claude process nearest to the pane process `root` in its
+      # process tree (breadth first: Claude has children of its own), or "".
+      function claudepid(root,   queue, head, tail, pid, n, k, i) {
+        if (root !~ /^[0-9]+$/) return ""
+        loadprocs()
+        queue[0] = root; head = 0; tail = 1
+        while (head < tail) {
+          pid = queue[head++]
+          if (args[pid] ~ /^([^ ]*\/)?\.?claude(-wrapped)?( |$)/) return pid
+          n = split(kids[pid], k, " ")
+          for (i = 1; i <= n; i++) queue[tail++] = k[i]
+        }
+        return ""
+      }
+      # Value of launch flag `name` of process `pid`, or "". Read from its
+      # argument vector, so a prompt that mentions the flag is not taken for
+      # it; nothing after "--" (where workmux puts the prompt) is looked at.
+      # Without /proc the space-joined command line has to do; the first
+      # occurrence counts, since flags come before a prompt.
+      function flag(pid, name,   file, save, a, n, argv, text, i) {
+        if (pid == "") return ""
+        file = "/proc/" pid "/cmdline"
+        n = 0; save = RS; RS = "\0"
+        while ((getline a < file) > 0) argv[++n] = a
+        close(file); RS = save
+        if (n == 0) {
+          text = args[pid]
+          sub(/ -- .*/, "", text)
+          n = split(text, argv, " ")
+        }
+        for (i = 2; i <= n; i++) {
+          if (argv[i] == "--") break
+          if (argv[i] == name && i < n) return argv[i + 1]
+          if (index(argv[i], name "=") == 1) return substr(argv[i], length(name) + 2)
+        }
+        return ""
+      }
+      # A pane running Claude: as the child of the pane shell (started by
+      # hand, or restored), or, outside the loop session, further down the
+      # process tree, which field 10 (the current command) tells. A line
+      # this hook has already rewritten is not one of those.
+      $1 == "pane" && ($11 ~ /\/bin\/claude( |$)/ || ($2 != "loop" && $10 ~ /^\.?claude(-wrapped)?$/ && $11 !~ /^:claude-(resume|loop-resume|loop-continue)( |$)/)) {
+        direct = ($11 ~ /\/bin\/claude( |$)/)
         target = $2 ":" $3 "." $6
         id = ""
+        panepid = ""
         # The target goes through a shell: skip a session name that could
         # be read as anything but a name.
         if (target ~ /^[-A-Za-z0-9_.:@+ ]+$/) {
           cmd = tmux " show-options -pqv -t \"" target "\" @claude_session_id 2>/dev/null"
           cmd | getline id
           close(cmd)
+          cmd = tmux " display-message -p -t \"" target "\" \"#{pane_pid}\" 2>/dev/null"
+          cmd | getline panepid
+          close(cmd)
         }
         if (id !~ /^[0-9a-f-]+$/) id = ""
         if ($2 == "loop") {
           $11 = (id != "") ? ":claude-loop-resume " id : ":claude-loop-continue"
         } else if (id != "") {
+          pid = claudepid(panepid)
           mode = ""
-          if (match($11, /--permission-mode[ =][A-Za-z]+/)) {
-            mode = " " substr($11, RSTART, RLENGTH)
-            sub(/=/, " ", mode)
+          if (direct) {
+            if (match($11, /--permission-mode[ =][A-Za-z]+/)) {
+              mode = " " substr($11, RSTART, RLENGTH)
+              sub(/=/, " ", mode)
+            }
+          } else {
+            mode = flag(pid, "--permission-mode")
+            mode = (mode ~ /^[A-Za-z]+$/) ? " --permission-mode " mode : ""
           }
-          $11 = ":claude-resume " id mode
+          # The value is typed into the pane shell and passes through a sed
+          # replacement on the way: nothing but a plain model name, quoted
+          # when it carries a suffix in brackets ("opus[1m]").
+          model = flag(pid, "--model")
+          if (model !~ /^[][A-Za-z0-9._-]+$/) model = ""
+          else if (model ~ /[][]/) model = " --model \047" model "\047"
+          else model = " --model " model
+          $11 = ":claude-resume " id mode model
         }
       }
       { print }
@@ -294,7 +374,9 @@ in
           # that carries @claude_session_id (set by the agent's SessionStart
           # hook, wired where the agent is configured) to
           # "claude-resume <id>", which the first entry turns back into
-          # `claude --resume <id>`. A Claude pane without the option falls to
+          # `claude --resume <id>`, with the permission mode and model it was
+          # started with. That covers an agent workmux started under a
+          # login shell too. A Claude pane without the option falls to
           # the last entry: the most recent conversation of its directory,
           # which is only right for one session per directory. That pattern
           # stops at "claude" so claude-tasks and the like are left out.

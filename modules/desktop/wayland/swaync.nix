@@ -339,7 +339,7 @@ in
         border: 1px solid var(--hairline);
         border-radius: ${toString p.radius.panel}px;
         box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-        padding: 4px 4px;
+        padding: 8px 6px;
       }
       /* Thin overlay scrollbar, only visible while scrolling/hovering */
       .control-center scrollbar {
@@ -358,13 +358,16 @@ in
         background: rgba(255, 255, 255, 0.45);
       }
 
-      /* ---- Tiles ------------------------------------------------------ */
+      /* ---- Sections ---------------------------------------------------
+         One surface, like the launcher: controls sit on the sheet itself,
+         grouped by spacing. No box per widget (a translucent tile on a
+         translucent sheet only adds edges). */
       .widget {
-        margin: 5px var(--gap);
-        padding: 10px 14px;
-        background: var(--tile);
+        margin: 2px var(--gap);
+        padding: 8px 6px;
+        background: transparent;
         border-radius: var(--border-radius);
-        border: 1px solid rgba(255, 255, 255, 0.04);
+        border: none;
       }
       .widget label {
         color: var(--text-color);
@@ -388,7 +391,7 @@ in
 
       /* ---- Session row: ( 󰌾 )                       ( ⏻ ) ------------ */
       .widget-menubar {
-        padding: 8px 10px;
+        padding: 4px 6px 8px 6px;
       }
       .widget-menubar > .menu-button-bar > .start,
       .widget-menubar > .menu-button-bar > .end {
@@ -432,37 +435,38 @@ in
         margin-bottom: 0;
       }
 
-      /* ---- Sliders: thick track, white fill, no knob ------------------ */
+      /* ---- Sliders: the volume indicator's thin bar, plus a knob ------- */
       .widget-volume {
-        padding: 8px 12px;
+        padding: 8px 6px;
       }
       .widget-volume label {
         color: var(--muted);
         margin-right: 10px;
       }
       .widget-volume scale {
-        padding: 0;
+        padding: 6px 0;
       }
       .widget-volume trough {
-        background: rgba(255, 255, 255, 0.16);
+        background: rgba(255, 255, 255, 0.15);
         border: none;
         border-radius: 999px;
-        min-height: 22px;
+        min-height: 4px;
       }
       .widget-volume highlight {
         background: var(--text-color);
         border: none;
         border-radius: 999px;
-        min-height: 22px;
+        min-height: 4px;
       }
-      /* Knob kept full-size for GTK's drag gesture, just painted invisible */
+      /* Negative margin centres the knob on the 4px track. */
       .widget-volume slider {
-        background: transparent;
+        background: var(--text-color);
         border: none;
-        box-shadow: none;
-        min-width: 22px;
-        min-height: 22px;
-        margin: 0;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+        border-radius: 999px;
+        min-width: 12px;
+        min-height: 12px;
+        margin: -4px;
       }
 
       /* Per-app rows: icon · name · slider · mute, same slider language.
@@ -500,12 +504,13 @@ in
       }
       .widget-volume .per-app-volume row trough,
       .widget-volume .per-app-volume row highlight {
-        min-height: 16px;
+        min-height: 4px;
         border-radius: 999px;
       }
       .widget-volume .per-app-volume row slider {
-        min-width: 16px;
-        min-height: 16px;
+        min-width: 10px;
+        min-height: 10px;
+        margin: -3px;
       }
       .widget-volume .per-app-volume row button.per-app-mute {
         background: rgba(255, 255, 255, 0.1);
@@ -586,7 +591,7 @@ in
 
       /* ---- Do Not Disturb -------------------------------------------- */
       .widget-dnd {
-        padding: 8px 14px;
+        padding: 8px 6px;
       }
       .widget-dnd label {
         font-size: 13px;
@@ -619,11 +624,14 @@ in
       }
 
       /* ---- Notifications header -------------------------------------- */
+      /* The one divider on the sheet: controls above, notifications below. */
       .widget-title {
         background: transparent;
         border: none;
-        margin: 8px var(--gap) 0 var(--gap);
-        padding: 0 6px;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        border-radius: 0;
+        margin: 6px var(--gap) 0 var(--gap);
+        padding: 10px 6px 0 6px;
       }
       .widget-title > label {
         font-size: 12px;
@@ -679,7 +687,7 @@ in
          tile colour as it composites on the sheet. */
       .control-center .control-center-list .notification {
         background: var(--card);
-        border: 1px solid rgba(255, 255, 255, 0.04);
+        border: none;
         border-radius: ${toString p.radius.control}px;
         box-shadow: none;
       }

@@ -13,6 +13,7 @@ let
   swaync-client = lib.getExe' config.services.swaync.package "swaync-client";
   pw-play = lib.getExe' pkgs.pipewire "pw-play";
   cfg = config.nixModules.swaync;
+  p = import ../palette.nix { inherit lib; };
 
   # Notification sounds, macOS model: every notification plays the default
   # sound, an app can bring its own (sound-file hint), the user can override
@@ -279,19 +280,21 @@ in
     # Visual grammar borrowed from macOS Control Center: one frosted-glass
     # sheet (translucent bg, Hyprland blurs behind it — see the layer_rule in
     # hyprland/default.nix), evenly spaced rounded tiles, thick knob-less
-    # sliders, circular icon buttons, hairline borders. Colours come from the
-    # waybar/mako palette (#2d2a2e / #fcfcfa / #727072); on-states use the
-    # waybar active-workspace blue (#285577).
+    # sliders, circular icon buttons, hairline borders. Tokens come from
+    # ../palette.nix: the launcher's frosted grey, two radii (panel outside,
+    # control inside; round controls and sliders are pills), and on-states
+    # painted in the text colour with a dark glyph, as the slider fill is.
+    # There is no accent colour here: yellow is kept for attention.
     # swaync's own stylesheet is driven by the :root variables, so overriding
     # them restyles the parts we don't touch explicitly.
     style = ''
       * {
-        font-family: "Helvetica Neue";
-        font-size: 13px;
+        font-family: "${p.font.ui}";
+        font-size: ${toString p.font.size}px;
       }
 
       :root {
-        --cc-bg: rgba(45, 42, 46, 0.72);
+        --cc-bg: ${p.rgba p.raised p.alpha.sheet};
         --noti-bg: 255, 255, 255;
         --noti-bg-alpha: 0.08;
         --noti-bg-darker: rgba(0, 0, 0, 0.25);
@@ -300,15 +303,15 @@ in
         --noti-close-bg: rgba(255, 255, 255, 0.12);
         --noti-close-bg-hover: rgba(255, 255, 255, 0.22);
         --noti-border-color: transparent;
-        --text-color: #fcfcfa;
-        --text-color-disabled: rgba(252, 252, 250, 0.55);
-        --bg-selected: #285577;
-        --border-radius: 14px;
+        --text-color: ${p.hex p.strong};
+        --text-color-disabled: ${p.rgba p.strong "0.55"};
+        --bg-selected: ${p.rgba p.white "0.2"};
+        --border-radius: ${toString p.radius.control}px;
         --font-size-body: 14px;
         --font-size-summary: 14px;
         --notification-shadow: none;
         --notification-icon-size: 56px;
-        --mpris-album-art-overlay: rgba(30, 28, 31, 0.6);
+        --mpris-album-art-overlay: ${p.rgba p.surface "0.6"};
         --mpris-album-art-icon-size: 88px;
         --mpris-album-art-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 
@@ -316,14 +319,17 @@ in
         --tile-hover: rgba(255, 255, 255, 0.14);
         --tile-active: rgba(255, 255, 255, 0.2);
         /* opaque equivalents of --tile / --tile-hover on the sheet */
-        --card: rgb(62, 59, 63);
-        --card-hover: rgb(76, 73, 77);
-        --card-behind: rgb(53, 50, 54);
+        --card: rgb(48, 48, 51);
+        --card-hover: rgb(62, 62, 64);
+        --card-behind: rgb(40, 40, 43);
         --hairline: rgba(255, 255, 255, 0.12);
-        /* On-states use the waybar active-workspace blue */
-        --accent: #285577;
-        --accent-hover: #336a94;
-        --muted: rgba(252, 252, 250, 0.55);
+        /* On-states: the text colour as a fill, --on-accent for what sits
+           on it. (--accent keeps its name: host modules style their own
+           toggles with it.) */
+        --accent: ${p.hex p.strong};
+        --accent-hover: ${p.hex p.white};
+        --on-accent: ${p.hex p.surface};
+        --muted: ${p.rgba p.strong "0.55"};
         --gap: 10px;
       }
 
@@ -331,7 +337,7 @@ in
       .control-center {
         background: var(--cc-bg);
         border: 1px solid var(--hairline);
-        border-radius: 18px;
+        border-radius: ${toString p.radius.panel}px;
         box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
         padding: 4px 4px;
       }
@@ -402,7 +408,12 @@ in
       .widget-menubar .power button:checked {
         background: var(--accent);
         border-color: transparent;
-        color: var(--text-color);
+        color: var(--on-accent);
+      }
+      /* Toggles a host adds to the quick row (they paint their own :checked
+         background with --accent) get a glyph that reads on it. */
+      .widget-menubar .quick button:checked {
+        color: var(--on-accent);
       }
       /* dropdown rows */
       .widget-menubar > revealer * {
@@ -411,7 +422,7 @@ in
       .widget-menubar > revealer * button {
         margin: 2px 0 0 0;
         padding: 9px 14px;
-        border-radius: 10px;
+        border-radius: ${toString p.radius.control}px;
         background: transparent;
       }
       .widget-menubar > revealer * button:hover {
@@ -435,13 +446,13 @@ in
       .widget-volume trough {
         background: rgba(255, 255, 255, 0.16);
         border: none;
-        border-radius: 11px;
+        border-radius: 999px;
         min-height: 22px;
       }
       .widget-volume highlight {
         background: var(--text-color);
         border: none;
-        border-radius: 11px;
+        border-radius: 999px;
         min-height: 22px;
       }
       /* Knob kept full-size for GTK's drag gesture, just painted invisible */
@@ -490,7 +501,7 @@ in
       .widget-volume .per-app-volume row trough,
       .widget-volume .per-app-volume row highlight {
         min-height: 16px;
-        border-radius: 8px;
+        border-radius: 999px;
       }
       .widget-volume .per-app-volume row slider {
         min-width: 16px;
@@ -512,7 +523,7 @@ in
       .widget-volume .per-app-volume row button.per-app-mute:checked {
         background: var(--accent);
         border-color: transparent;
-        color: var(--text-color);
+        color: var(--on-accent);
       }
       .widget-volume .per-app-volume row.muted highlight {
         background: var(--muted);
@@ -538,7 +549,7 @@ in
         padding: 14px;
       }
       .widget-mpris .widget-mpris-player .widget-mpris-album-art {
-        border-radius: 10px;
+        border-radius: ${toString p.radius.control}px;
       }
       .widget-mpris .widget-mpris-player .widget-mpris-title {
         font-size: 14px;
@@ -592,6 +603,10 @@ in
       }
       .widget-dnd switch:checked {
         background: var(--accent);
+      }
+      /* On: light track, dark knob (a white knob would vanish on it). */
+      .widget-dnd switch:checked slider {
+        background: var(--on-accent);
       }
       .widget-dnd switch slider {
         background: #ffffff;
@@ -665,7 +680,7 @@ in
       .control-center .control-center-list .notification {
         background: var(--card);
         border: 1px solid rgba(255, 255, 255, 0.04);
-        border-radius: 12px;
+        border-radius: ${toString p.radius.control}px;
         box-shadow: none;
       }
       .control-center .control-center-list .notification:hover {
@@ -694,7 +709,7 @@ in
       }
       /* App icon: rounded square like a macOS app tile, snug to the text */
       .notification .notification-content .image {
-        border-radius: 9px;
+        border-radius: ${toString p.radius.control}px;
         /* swaync resamples raw image data to the widget natural size, which
            includes these margins: horizontal and vertical sums must match
            or covers get stretched (6 == 3 + 3). */
@@ -733,7 +748,7 @@ in
         color: var(--muted);
       }
       .notification-row .notification-background .notification .notification-action > button {
-        border-radius: 10px;
+        border-radius: ${toString p.radius.control}px;
         background: rgba(255, 255, 255, 0.1);
       }
       .notification-row .notification-background .notification .notification-action > button:hover {
@@ -750,13 +765,13 @@ in
         padding: 0;
         margin: -5px -5px 0 0;
         -gtk-icon-size: 9px;
-        background: #4a464b;
+        background: #46464a;
         color: var(--text-color);
         border: 1px solid rgba(255, 255, 255, 0.12);
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
       }
       button.close-button.circular:hover {
-        background: #605c61;
+        background: #5c5c60;
       }
       /* Expanded stack: app icon + name header row and its buttons, sized
          like the section header instead of the stock title-1 */
@@ -811,10 +826,12 @@ in
         padding: 6px 12px;
       }
       .floating-notifications .notification {
-        /* solid, like mako: no compositor blur behind popups */
-        background: rgba(45, 42, 46, 0.96);
+        /* The launcher's frosted panel: Hyprland blurs behind it (layer_rule
+           swaync-notification-window). Less see-through than the sheet, so
+           a popup over a white page stays readable. */
+        background: ${p.rgba p.raised p.alpha.panel};
         border: 1px solid var(--hairline);
-        border-radius: 16px;
+        border-radius: ${toString p.radius.panel}px;
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
       }
     '';

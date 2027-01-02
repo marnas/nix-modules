@@ -3,6 +3,10 @@
   pkgs,
   ...
 }:
+let
+  p = import ./palette.nix { inherit lib; };
+  isLinux = pkgs.stdenv.hostPlatform.isLinux;
+in
 {
 
   programs.ghostty = {
@@ -15,7 +19,7 @@
 
     settings = {
       # Font configuration
-      font-family = "FiraCode Nerd Font";
+      font-family = p.font.mono;
       font-size = 11;
 
       # Use fish as the default shell
@@ -29,38 +33,20 @@
       # Hide titlebar but keep rounded corners + native borders (so JankyBorders' round style aligns).
       macos-titlebar-style = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin "hidden";
 
-      # Alacritty default theme colors
+      # Colours from ./palette.nix (base16 default dark, as before).
       foreground = "d8d8d8";
-      background = "181818";
       cursor-color = "d8d8d8";
       cursor-style-blink = true;
+      palette = lib.imap0 (i: c: "${toString i}=#${c}") p.ansi;
 
-      # Black
-      palette = [
-        "0=#181818"
-        "8=#6b6b6b"
-        # Red
-        "1=#ac4242"
-        "9=#c55555"
-        # Green
-        "2=#90a959"
-        "10=#aac474"
-        # Yellow
-        "3=#f4bf75"
-        "11=#feca88"
-        # Blue
-        "4=#6a9fb5"
-        "12=#82b8c8"
-        # Magenta
-        "5=#aa759f"
-        "13=#c28cb8"
-        # Cyan
-        "6=#75b5aa"
-        "14=#93d3c3"
-        # White
-        "7=#d8d8d8"
-        "15=#f8f8f8"
-      ];
+      # The Linux desktop look: a dark grey, slightly translucent terminal
+      # (the compositor blurs behind it; hyprland/default.nix) with room
+      # inside its rounded corners. macOS keeps the opaque #181818 and the
+      # default padding: nothing there was asked to change.
+      background = if isLinux then p.surface else "181818";
+      background-opacity = lib.mkIf isLinux p.alpha.terminal;
+      window-padding-x = lib.mkIf isLinux 12;
+      window-padding-y = lib.mkIf isLinux 10;
 
       # Disable bottom toast notifications
       app-notifications = false;

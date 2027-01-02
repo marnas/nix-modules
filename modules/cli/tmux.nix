@@ -19,6 +19,7 @@ let
     "man"
   ];
   tuiAppsRegex = builtins.concatStringsSep "|" tuiApps;
+  p = import ../desktop/palette.nix { inherit lib; };
 
   # Pieces of automatic-rename-format (see extraConfig). Each is evaluated for
   # one pane: the active one, or every pane in turn inside a #{P:...} loop.
@@ -158,7 +159,7 @@ let
   # Status bar pieces shared by the label and the window list. Styles inside
   # a #{?...} branch are space-separated: a comma would end the branch.
   inLoop = "#{==:#{session_name},loop}";
-  accent = "#{?${inLoop},#[bg=#EBCB8B fg=#000000],#[bg=#698DDA fg=#000000]}";
+  accent = "#{?${inLoop},#[bg=${p.hex p.accent} fg=#000000],#[bg=${p.hex p.info} fg=#000000]}";
   # minimal-tmux-status's default window format plus the agent state workmux
   # keeps in @workmux_status.
   windowFormat = " #I:#{?#{m:ssh*,#{pane_current_command}},#(ps -t #{pane_tty} -o args= | grep \"^ssh \" | sed \"s/.* //\"),#W}#{?@workmux_status, #{@workmux_status},} ";
@@ -261,7 +262,7 @@ in
           # The #(...) usage widget (Claude 5h-block % + reset, per-model weekly
           # caps; shared across all panes) is left untouched by that pass and
           # evaluated by tmux itself on each status redraw — see pkgs/claude-usage.
-          set -g @minimal-tmux-status-right '#{agent_session_dots} #{agent_indicator} #[fg=#EBCB8B]#(${pkgs.claude-usage}/bin/claude-usage)#[default] #[bold]#h  '
+          set -g @minimal-tmux-status-right '#{agent_session_dots} #{agent_indicator} #[fg=${p.hex p.accent}]#(${pkgs.claude-usage}/bin/claude-usage)#[default] #[bold]#h  '
         '';
       }
       # Loaded after agent-indicator so token substitution has already happened.
@@ -372,10 +373,11 @@ in
       set -g allow-rename off
       set -g automatic-rename-format '#{?@workmux_dashboard,#{window_name},#{?${isClaude},#{=/24/…:${claudeTitle}},#{?#{!=:${anyClaude},},#{=/24/…:${firstClaudeTitle}},#{?#{m/r:^(${tuiAppsRegex})$,#{pane_current_command}},#{pane_current_command},#{b:pane_current_path}}}}}'
 
-      # Pane borders: nord palette, heavy lines, bold red active border.
-      set -g pane-border-style 'fg=#4C566A'
-      set -g pane-active-border-style 'fg=#BF616A,bold'
-      set -g pane-border-lines heavy
+      # Pane borders: thin grey hairlines from the desktop palette, the
+      # active pane a step lighter (the desktop marks focus the same way).
+      set -g pane-border-style 'fg=${p.hex p.line}'
+      set -g pane-active-border-style 'fg=${p.hex p.muted}'
+      set -g pane-border-lines single
       set -g pane-border-indicators arrows
 
       # status-right is overridden by minimal-tmux-status via
@@ -409,7 +411,7 @@ in
       # Popups on the terminal's own background, as the panes are (tmux's
       # popup-style paints them grey), with the inactive pane border colour.
       set -g popup-style 'default'
-      set -g popup-border-style 'fg=#4C566A'
+      set -g popup-border-style 'fg=${p.hex p.line}'
       set -g popup-border-lines rounded
 
       # Alt+w (no prefix, next to tilish's Alt keys) toggles the workmux
@@ -417,7 +419,7 @@ in
       # title); Enter jumps to it, q or Alt+w closes. A modal floating pane
       # rather than a popup, because a popup takes every key and could not be
       # closed with the key that opened it. The pane option marks it.
-      bind -n M-w if -F '#{@workmux_dashboard}' 'kill-pane' 'new-pane -O -x90% -y90% -X5% -Y5% -s bg=default -S fg=#4C566A -R fg=#4C566A "${pkgs.workmux}/bin/workmux dashboard" ; set -p @workmux_dashboard 1'
+      bind -n M-w if -F '#{@workmux_dashboard}' 'kill-pane' 'new-pane -O -x90% -y90% -X5% -Y5% -s bg=default -S fg=${p.hex p.line} -R fg=${p.hex p.line} "${pkgs.workmux}/bin/workmux dashboard" ; set -p @workmux_dashboard 1'
 
       # Alt+l toggles the "loop" session: one long-lived front-desk agent in
       # ~/workspace that takes requests and commissions workmux worktrees,

@@ -8,6 +8,7 @@ let
   cfg = config.nixModules.waybar;
   swaync-client = lib.getExe' config.services.swaync.package "swaync-client";
   tailscale-exit = lib.getExe pkgs.tailscale-exit;
+  p = import ../palette.nix { inherit lib; };
 in
 {
   options.nixModules.waybar.tailscale.enable = lib.mkEnableOption ''
@@ -35,26 +36,20 @@ in
     systemd.enable = true;
     settings = [
       {
-        height = 24;
+        height = 26;
         modules-left = [ "hyprland/workspaces" ];
+        # No separator characters: the modules are set apart by spacing alone
+        # (one margin for all of them, in the style below).
         modules-right = [
           "tray"
-          "custom/separator"
-          # Hidden while no controller is connected; carries its own trailing
-          # separator so the bar then looks as if it were not there.
+          # Hidden while no controller is connected.
           "upower"
         ]
-        ++ lib.optionals cfg.tailscale.enable [
-          "custom/tailscale"
-          "custom/separator"
-        ]
+        ++ lib.optionals cfg.tailscale.enable [ "custom/tailscale" ]
         ++ [
           "custom/fcitx5"
-          "custom/separator"
           "pulseaudio"
-          "custom/separator"
           "custom/notification"
-          "custom/separator"
           "clock"
         ];
         # Exit-node indicator: "direct" = tailnet up, no exit node; "IE Dublin"
@@ -106,11 +101,6 @@ in
           signal = 8;
           tooltip = false;
         };
-        "custom/separator" = {
-          format = "|";
-          interval = "once";
-          tooltip = "false";
-        };
         pulseaudio = {
           format = "{icon} {volume}%";
           format-bluetooth = "{icon} {volume}% {format_source}";
@@ -137,11 +127,10 @@ in
         };
         # Xbox controller battery, as the pad reports it over Bluetooth LE
         # (BlueZ battery service -> upower). The level is coarse: it read 100%
-        # after 3-4 h of play (2027-01-02). The grey "|" is the separator that
-        # custom/separator would otherwise draw (same colour as in the style).
+        # after 3-4 h of play (2027-01-02).
         upower = {
           model = "Xbox Wireless Controller";
-          format = "󰊴  {percentage} <span color=\"#727072\">|</span>";
+          format = "󰊴  {percentage}";
           show-icon = false;
           hide-if-empty = true;
           tooltip = false;
@@ -155,113 +144,127 @@ in
       }
     ];
 
+    # Tokens come from ../palette.nix. The bar is near-black and slightly
+    # translucent; Hyprland blurs what is behind it (layer_rule "waybar" in
+    # hyprland/default.nix). Bar text is dimmed: it is always on screen.
     style = ''
       * {
         border: none;
         border-radius: 0;
-        font-family: Helvetica Neue;
-      	/* Roboto */
-        font-size: 14px;
+        font-family: "${p.font.ui}";
+        font-size: ${toString p.font.size}px;
+        font-weight: 500;
+        /* Fixed-width digits: the clock and the volume never nudge their
+           neighbours when a number changes. */
+        font-feature-settings: "tnum";
         min-height: 0;
       }
 
       window#waybar {
-        background: #2d2a2e;
-        color: #fcfcfa;
+        background: ${p.rgba p.base p.alpha.bar};
+        border-bottom: 1px solid ${p.rgba p.white "0.06"};
+        color: ${p.hex p.text};
       }
 
       tooltip {
-        background: rgba(43, 48, 59, 0.5);
-        border: 1px solid rgba(100, 114, 125, 0.5);
+        background: ${p.rgba p.raised "0.96"};
+        border: 1px solid ${p.rgba p.white "0.13"};
+        border-radius: ${toString p.radius.control}px;
       }
 
       tooltip label {
-        color: white;
+        color: ${p.hex p.strong};
       }
 
+      #workspaces {
+        margin-left: 6px;
+      }
+
+      /* Switching workspace is a keyboard action: the pill moves at once. */
       #workspaces button {
         box-shadow: none;
-        min-height: 20px;
-        border-radius: 0;
         text-shadow: none;
         border: none;
-        padding: 1px;
-        margin: 0;
-        color: #fcfcfa;
+        border-radius: ${toString p.radius.pill}px;
+        min-width: 0;
+        padding: 0 7px;
+        margin: 3px 1px;
+        color: ${p.hex p.text};
+        background: transparent;
+        transition: none;
       }
 
+      window .modules-left #workspaces button:hover {
+        background: ${p.rgba p.white "0.08"};
+        color: ${p.hex p.strong};
+      }
+
+      /* The active workspace: a grey pill behind the number. */
       window .modules-left #workspaces button.active:hover,
       window .modules-left #workspaces button.active {
-        color: #fcfcfa;
-        background-color: #285577;
+        color: ${p.hex p.white};
+        background: ${p.rgba p.white "0.15"};
       }
 
-      window .modules-left #workspaces button:hover  {
-        background: rgba(255, 255, 255, 0.00);
-        color: #dddddd;
-      }
-
+      /* One rhythm for every module on the right; no separators. */
+      window .modules-right #tray,
+      window .modules-right #upower,
+      window .modules-right #custom-tailscale,
+      window .modules-right #custom-fcitx5,
       window .modules-right #pulseaudio,
-      window .modules-right #clock{
+      window .modules-right #custom-notification,
+      window .modules-right #clock {
         border: none;
-        padding: 0 0;
-        margin: 0 4px;
+        padding: 0;
+        margin: 0 9px;
+      }
+
+      window .modules-right #clock {
+        margin-right: 12px;
       }
 
       /* Muted keeps the same layout so the bar does not reflow; the state
-         shows as the dimmed grey used for separators and dnd. */
+         shows as the dimmed grey used for every off state. */
       window .modules-right #pulseaudio.muted {
-        color: #727072;
-      }
-
-      window #custom-separator {
-        color: #727072;
-      }
-
-      window #tray {
-        margin: 0 5px;
-      }
-
-      /* No right margin: the module ends in its own separator. */
-      window #upower {
-        margin: 0 0 0 4px;
-        padding: 0;
+        color: ${p.hex p.dim};
       }
 
       window #custom-fcitx5 {
-        margin: 0 4px;
         min-width: 18px;
         font-size: 12px;
       }
 
-      /* States in the terminal's ANSI palette (ghostty.nix): green 2, red 1,
-         bright black 8. */
-      window #custom-tailscale {
-        margin: 0 4px;
-      }
+      /* States in the terminal's ANSI palette: green 2, red 1, bright
+         black 8. */
       window #custom-tailscale.exit {
-        color: #90a959;
+        color: ${p.hex p.ok};
       }
       window #custom-tailscale.exit-offline {
-        color: #ac4242;
+        color: ${p.hex p.bad};
       }
       window #custom-tailscale.down {
-        color: #6b6b6b;
+        color: ${p.hex p.dim};
       }
 
-      window #custom-notification {
-        margin: 0 8px;
+      /* The bell is the bar's one accent. Unread notifications put the
+         workspace pill behind it (the padding is always there, so nothing
+         moves when it appears); Do Not Disturb dims it. */
+      window .modules-right #custom-notification {
         font-size: 14px;
+        color: ${p.hex p.accent};
+        border-radius: ${toString p.radius.pill}px;
+        padding: 0 7px;
+        margin: 3px 2px;
       }
       window #custom-notification.notification,
       window #custom-notification.inhibited-notification {
-        color: #ffd866;
+        background: ${p.rgba p.white "0.15"};
       }
       window #custom-notification.dnd-none,
       window #custom-notification.dnd-notification,
       window #custom-notification.dnd-inhibited-none,
       window #custom-notification.dnd-inhibited-notification {
-        color: #727072;
+        color: ${p.hex p.dim};
       }
     '';
   };

@@ -113,7 +113,7 @@
             ./modules/desktop/firefox.nix
           ];
         };
-        # Hyprland + waybar + tofi + mako + swayidle (Linux only).
+        # Hyprland + waybar + tofi + swaync + swayidle (Linux only).
         wayland = {
           imports = [
             flakeArgs

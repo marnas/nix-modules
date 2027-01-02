@@ -15,6 +15,18 @@ let
   keyboard = config.home.keyboard;
   kbLayout = if keyboard == null || keyboard.layout == null then "us" else keyboard.layout;
   kbVariant = if keyboard == null || keyboard.variant == null then "" else keyboard.variant;
+  p = import ../../palette.nix { inherit lib; };
+  # Hyprland's animation `speed` is the duration in units of 100 ms.
+  speed = ms: ms / 100.0;
+  animate =
+    leaf: ms: extra:
+    {
+      inherit leaf;
+      enabled = true;
+      speed = speed ms;
+      bezier = "easeOut";
+    }
+    // extra;
 in
 {
   imports = [ ./binds.nix ];
@@ -74,28 +86,28 @@ in
       config = {
         # See https://wiki.hypr.land/Configuring/Basics/Variables/ for more
         general = {
-          gaps_in = 5;
-          gaps_out = 20;
-          border_size = 2;
+          gaps_in = p.gap.inner;
+          gaps_out = p.gap.outer;
+          # A 1px light-grey hairline: clear on the focused window, nearly
+          # invisible on the others. Focus is carried by it and by the
+          # deeper shadow below, never by dimming the unfocused windows.
+          border_size = 1;
           col = {
-            active_border = {
-              colors = [
-                "rgba(33ccffee)"
-                "rgba(00ff99ee)"
-              ];
-              angle = 45;
-            };
-            inactive_border = "rgba(595959aa)";
+            active_border = p.hyprA p.white "47";
+            inactive_border = p.hyprA p.white "14";
           };
           # Please see https://wiki.hypr.land/Configuring/Advanced-and-Cool/Tearing/ before you turn this on
           allow_tearing = false;
         };
 
         decoration = {
-          active_opacity = 0.97;
-          inactive_opacity = 0.97;
+          # Windows are opaque unless the app paints a translucent background
+          # itself (ghostty.nix does); those and the layers named in
+          # layer_rule below are the only blurred surfaces.
+          active_opacity = 1.0;
+          inactive_opacity = 1.0;
           fullscreen_opacity = 1.0;
-          rounding = 2;
+          rounding = p.radius.window;
           blur = {
             enabled = true;
             size = 5;
@@ -105,10 +117,11 @@ in
           };
           shadow = {
             enabled = true;
-            range = 12;
-            color = "0x44000000";
-            color_inactive = "0x66000000";
-            offset = "3 3";
+            # Light from above; the focused window sits higher than the rest.
+            range = 24;
+            color = "0x70000000";
+            color_inactive = "0x30000000";
+            offset = "0 6";
           };
         };
 
@@ -139,60 +152,30 @@ in
       curve = [
         {
           _args = [
-            "myBezier"
+            "easeOut"
             {
               type = "bezier";
-              points = [
-                [
-                  0.05
-                  0.9
-                ]
-                [
-                  0.1
-                  1.05
-                ]
-              ];
+              points = p.motion.easeOut;
             }
           ];
         }
       ];
+      # Almost everything here is triggered from the keyboard, many times a
+      # day, so motion only confirms what happened: 140-180 ms, one strong
+      # ease-out, no overshoot. A window enters from 95% of its size and
+      # leaves the same way, a little faster. Every other leaf inherits
+      # `global`.
       animation = [
-        {
-          leaf = "windows";
-          enabled = true;
-          speed = 7;
-          bezier = "myBezier";
-        }
-        {
-          leaf = "windowsOut";
-          enabled = true;
-          speed = 7;
-          bezier = "default";
-          style = "popin 80%";
-        }
+        (animate "global" p.motion.enter { })
+        (animate "windowsIn" p.motion.enter { style = "popin 95%"; })
+        (animate "windowsOut" p.motion.exit { style = "popin 95%"; })
+        (animate "fade" p.motion.exit { })
+        (animate "layers" p.motion.exit { })
+        (animate "workspaces" p.motion.workspace { style = "slidefade 15%"; })
+        # Focus is a state: the border changes colour at once.
         {
           leaf = "border";
-          enabled = true;
-          speed = 10;
-          bezier = "default";
-        }
-        {
-          leaf = "borderangle";
-          enabled = true;
-          speed = 8;
-          bezier = "default";
-        }
-        {
-          leaf = "fade";
-          enabled = true;
-          speed = 7;
-          bezier = "default";
-        }
-        {
-          leaf = "workspaces";
-          enabled = true;
-          speed = 6;
-          bezier = "default";
+          enabled = false;
         }
       ];
 
@@ -223,19 +206,30 @@ in
       ];
 
       layer_rule = [
-        # mako (module kept on disk, not imported)
+        # The bar: near-black, slightly translucent over the blurred wallpaper.
         {
-          match.namespace = "notifications";
+          match.namespace = "waybar";
           blur = true;
-          ignore_alpha = 0;
         }
-        # swaync control center: frosted glass (the CSS bg is translucent).
-        # The surface covers the whole output (transparent click-catcher), so
-        # blur only pixels above a real alpha, not the invisible backdrop.
-        # Popups (swaync-notification-window) are solid on purpose: blur over
-        # a light page washes them out.
+        # The launcher is opened from the keyboard: it appears, it does not
+        # animate. ignore_alpha keeps the blur inside its rounded corners.
+        {
+          match.namespace = "launcher";
+          blur = true;
+          ignore_alpha = 0.3;
+          no_anim = true;
+        }
+        # swaync control center and popups: frosted glass (the CSS bg is
+        # translucent). Both surfaces are larger than what they paint (the
+        # control center covers the whole output as a click-catcher), so blur
+        # only pixels above a real alpha, not the invisible backdrop.
         {
           match.namespace = "swaync-control-center";
+          blur = true;
+          ignore_alpha = 0.3;
+        }
+        {
+          match.namespace = "swaync-notification-window";
           blur = true;
           ignore_alpha = 0.3;
         }

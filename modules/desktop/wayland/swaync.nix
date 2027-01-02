@@ -173,8 +173,8 @@ in
       # Cover art / app icon size (mako defaulted to a 64px max); the app-icon
       # badge is a third of it.
       notification-icon-size = 56;
-      timeout = 15;
-      timeout-low = 8;
+      timeout = 5;
+      timeout-low = 3;
       timeout-critical = 0;
       notification-grouping = true;
       hide-on-clear = false;

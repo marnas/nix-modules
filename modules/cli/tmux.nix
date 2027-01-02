@@ -499,6 +499,12 @@ in
       set -g popup-border-style 'fg=${p.hex p.line}'
       set -g popup-border-lines rounded
 
+      # Prompts and messages (new session, rename, errors) on the palette's
+      # raised grey, as the desktop's panels are. The nord plugin above sets
+      # them to cyan on bright black.
+      set -g message-style 'bg=${p.hex p.raised} fg=${p.hex p.strong}'
+      set -g message-command-style 'bg=${p.hex p.raised} fg=${p.hex p.strong}'
+
       # Alt+w (no prefix, next to tilish's Alt keys) toggles the workmux
       # dashboard: every agent across windows (state, worktree, session
       # title); Enter jumps to it, q or Alt+w closes. A modal floating pane
